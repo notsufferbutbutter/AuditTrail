@@ -130,7 +130,7 @@ resource failedLoginAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = 
   dependsOn: [auditTable, dcr]
 }
 
-output ingestionEndpoint string = reference(dcr.id, '2024-03-11').properties.endpoints.logsIngestion
-output dcrImmutableId string = reference(dcr.id, '2024-03-11').properties.immutableId
+output ingestionEndpoint string = dcr.properties.endpoints.logsIngestion
+output dcrImmutableId string = dcr.properties.immutableId
 output ingestionStreamName string = streamName
 output workspaceResourceId string = workspace.id
