@@ -6,6 +6,14 @@ param alertRuleName string = 'audittrail-repeated-login-failures'
 
 @description('Name of the account-takeover alert rule.')
 param takeoverAlertRuleName string = 'audittrail-login-success-after-failures'
+@description('E-mail address (e.g. a team distribution list) that receives alert and budget notifications. Empty = no notifications.')
+param alertEmail string = ''
+@description('Monthly budget for the resource group in the billing currency.')
+param monthlyBudget int = 20
+@description('First day of the budget period (must be the first of a month).')
+param budgetStartDate string = utcNow('yyyy-MM-01')
+@description('Name of the Container App whose logs are watched for server errors.')
+param containerAppName string = 'audittrail-api'
 @description('Principal (object) ID of the Container App runtime managed identity.')
 param runtimeIdentityPrincipalId string
 
@@ -108,6 +116,9 @@ resource failedLoginAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = 
     windowSize: 'PT5M'
     scopes: [workspace.id]
     autoMitigate: true
+    actions: {
+      actionGroups: empty(alertEmail) ? [] : [teamActionGroup.id]
+    }
     checkWorkspaceAlertsStorageConfigured: false
     criteria: {
       allOf: [
@@ -146,6 +157,9 @@ resource takeoverAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     windowSize: 'PT5M'
     scopes: [workspace.id]
     autoMitigate: true
+    actions: {
+      actionGroups: empty(alertEmail) ? [] : [teamActionGroup.id]
+    }
     checkWorkspaceAlertsStorageConfigured: false
     criteria: {
       allOf: [
@@ -169,6 +183,80 @@ resource takeoverAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     }
   }
   dependsOn: [auditTable, dcr]
+}
+
+resource teamActionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = if (!empty(alertEmail)) {
+  name: 'audittrail-team-alerts'
+  location: 'global'
+  properties: {
+    groupShortName: 'audittrail'
+    enabled: true
+    emailReceivers: [
+      { name: 'team', emailAddress: alertEmail, useCommonAlertSchema: true }
+    ]
+  }
+}
+
+resource serverErrorAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
+  name: 'audittrail-server-errors'
+  location: location
+  kind: 'LogAlert'
+  properties: {
+    displayName: 'AuditTrail: server errors (5xx) or database unreachable'
+    description: 'Three or more 5xx responses, failed readiness checks or database errors within five minutes.'
+    severity: 1
+    enabled: true
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT5M'
+    scopes: [workspace.id]
+    autoMitigate: true
+    actions: {
+      actionGroups: empty(alertEmail) ? [] : [teamActionGroup.id]
+    }
+    criteria: {
+      allOf: [
+        {
+          query: replace(loadTextContent('server-errors.kql'), 'audittrail-api', containerAppName)
+          timeAggregation: 'Total'
+          metricMeasureColumn: 'Errors'
+          operator: 'GreaterThanOrEqual'
+          threshold: 3
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+  }
+}
+
+resource monthlyBudgetAlert 'Microsoft.Consumption/budgets@2023-11-01' = if (!empty(alertEmail)) {
+  name: 'audittrail-monthly-budget'
+  properties: {
+    category: 'Cost'
+    amount: monthlyBudget
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: budgetStartDate
+    }
+    notifications: {
+      actual80: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: [alertEmail]
+      }
+      forecast100: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 100
+        thresholdType: 'Forecasted'
+        contactEmails: [alertEmail]
+      }
+    }
+  }
 }
 
 output ingestionEndpoint string = dcr.properties.endpoints.logsIngestion

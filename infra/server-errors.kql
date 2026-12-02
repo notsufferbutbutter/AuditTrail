@@ -1,0 +1,4 @@
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == "audittrail-api"
+| where Log_s matches regex @"status=5\d\d" or Log_s has "Readiness check failed" or Log_s has "Database error on"
+| summarize Errors = count()

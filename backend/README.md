@@ -164,3 +164,17 @@ Revocations, uploads and alert changes are written to the application log
 Rules run for newly stored events only, so retries do not duplicate alerts.
 Migration `002_alert_severity_critical.sql` must be applied before deploying the
 takeover rule (it allows the severity `critical`).
+
+## Health and monitoring
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Liveness: the process runs (platform restarts a hung container) |
+| `GET /health/ready` | Readiness: database reachable and Log Analytics configured; `503` with `{"checks": …}` otherwise. Public, never returns error details. |
+
+Database errors during a request return `503 Audit storage temporarily unavailable`
+and log `Database error on <method> <path>: <ExceptionType>`; every request writes
+`<method> <path> status=<code> duration_ms=<ms>`. The alert rule
+`audittrail-server-errors` (`infra/server-errors.kql`) fires on 3+ such errors in
+5 minutes. Deploy `infra/log-analytics.bicep` with `alertEmail=<team address>` to
+get e-mails for all alerts and a monthly budget warning (`monthlyBudget`, default 20).

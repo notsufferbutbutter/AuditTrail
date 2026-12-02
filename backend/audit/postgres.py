@@ -31,6 +31,11 @@ class PostgresAuditRepository:
             cur.execute(sql, params)
             return cur.fetchall() if cur.description else []
 
+    def ping(self) -> None:
+        """Raise if the database cannot be reached (used by /health/ready)."""
+        with self._connect() as conn:
+            conn.execute("SELECT 1")
+
     def verify_api_key(self, raw_key: str) -> ApiKeyScope | None:
         with self._connect() as conn:
             scope = ApiKeyRepository(conn).verify(raw_key)
