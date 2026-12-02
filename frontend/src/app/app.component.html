@@ -23,6 +23,7 @@
   }
 
   @if (auth.user()) {
-    <app-audit-dashboard />
+    <app-audit-dashboard #dashboard />
+    <app-admin-tools (uploaded)="dashboard.refresh()" />
   }
 }

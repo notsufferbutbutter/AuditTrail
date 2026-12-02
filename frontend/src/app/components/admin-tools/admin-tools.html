@@ -1,0 +1,104 @@
+<section class="admin" aria-labelledby="admin-title">
+  <h2 id="admin-title">Admin tools</h2>
+
+  @if (error()) {
+    <div class="admin-error" role="alert">{{ error() }}</div>
+  }
+
+  <section hlmCard class="admin-card" aria-labelledby="upload-title">
+    <h3 id="upload-title">Upload log file</h3>
+    <p class="hint">
+      JSON Lines (one event per line) or CSV with the columns
+      <code>event_id, source_id, action, outcome, actor_type, actor_id, occurred_at</code> and optional
+      <code>ip</code>. Max. 1 MB. Events are stored unchangeable; your account is recorded as uploader.
+    </p>
+
+    <div class="upload-form">
+      <label>
+        Application
+        <select [value]="applicationId()" (change)="applicationId.set($any($event.target).value)">
+          @for (app of applications(); track app.id) {
+            <option [value]="app.id">{{ app.name }}</option>
+          }
+        </select>
+      </label>
+      <label>
+        Environment
+        <select [value]="environment()" (change)="environment.set($any($event.target).value)">
+          <option value="dev">dev</option>
+          <option value="stg">stg</option>
+          <option value="prod">prod</option>
+        </select>
+      </label>
+      <label>
+        File
+        <input #fileInput type="file" accept=".jsonl,.ndjson,.json,.csv,.txt" (change)="selectFile(fileInput)" />
+      </label>
+      <button hlmBtn type="button" [disabled]="!canUpload()" (click)="upload()">
+        {{ uploading() ? 'Uploading…' : 'Upload' }}
+      </button>
+    </div>
+
+    @if (uploadError()) {
+      <div class="admin-error" role="alert">{{ uploadError() }}</div>
+    }
+
+    @if (result(); as r) {
+      <div class="upload-result" role="status">
+        {{ r.created }} stored · {{ r.duplicates }} duplicates · {{ r.rejected.length }} rejected
+        (of {{ r.received }} events)
+      </div>
+      @if (r.rejected.length) {
+        <ul class="rejections">
+          @for (item of r.rejected; track item.line) {
+            <li>Line {{ item.line }}: {{ item.error }}</li>
+          }
+        </ul>
+      }
+    }
+  </section>
+
+  <section hlmCard class="admin-card" aria-labelledby="keys-title">
+    <h3 id="keys-title">API keys</h3>
+    <p class="hint">Only the key ID is shown; secrets are never stored. Revoked keys are rejected immediately.</p>
+
+    @if (keys().length) {
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Key ID</th>
+              <th scope="col">Application / environment</th>
+              <th scope="col">Created</th>
+              <th scope="col">Status</th>
+              <th scope="col"><span class="sr-only">Action</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (key of keys(); track key.key_id) {
+              <tr>
+                <td><code>{{ key.key_id }}</code></td>
+                <td>
+                  <span>{{ applicationName(key.application_id) }}</span>
+                  <span class="secondary">{{ key.environment }}</span>
+                </td>
+                <td>{{ key.created_at | date: 'short' }}</td>
+                <td><span class="badge" [class.revoked]="key.status === 'revoked'">{{ key.status }}</span></td>
+                <td>
+                  @if (key.status === 'active') {
+                    <button hlmBtn variant="outline" size="sm" type="button"
+                            [disabled]="revoking() === key.key_id" (click)="revoke(key)">
+                      {{ revoking() === key.key_id ? 'Revoking…' : 'Revoke' }}
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="hint">No API keys yet. Create one with <code>python -m backend.admin register</code>.</p>
+    }
+  </section>
+</section>

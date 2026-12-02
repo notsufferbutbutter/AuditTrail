@@ -1,18 +1,16 @@
 """HTTP endpoints for ingesting and querying audit events and alerts."""
 
-from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from starlette.concurrency import run_in_threadpool
 
-from backend.audit.analysis import analyze_login_failure
 from backend.audit.dependencies import (
     get_log_analytics_ingestor,
     get_repository,
     require_source_key,
 )
 from backend.audit.log_analytics import LogAnalyticsDeliveryError, LogAnalyticsIngestor
+from backend.audit.pipeline import UnknownService, process_event
 from backend.audit.repository import ApiKeyScope, AuditRepository, EventConflict
 from backend.audit.schemas import (
     AlertRecord,
@@ -20,7 +18,6 @@ from backend.audit.schemas import (
     Environment,
     EventInput,
     EventRecord,
-    EventWrite,
     Outcome,
 )
 from backend.auth.dependencies import require_admin
@@ -41,52 +38,28 @@ async def ingest_event(
     if len(await request.body()) > MAX_INGEST_BYTES:
         raise HTTPException(status_code=413, detail="Event payload is too large")
 
-    service_id = await run_in_threadpool(
-        repository.find_service_id,
-        scope.application_id,
-        payload.source_id,
-    )
-    if service_id is None:
-        raise HTTPException(status_code=422, detail="Unknown source service")
-
-    event = EventWrite(
-        event_id=payload.event_id,
-        application_id=scope.application_id,
-        environment=scope.environment,
-        service_id=service_id,
-        action=payload.action,
-        outcome=payload.outcome,
-        actor=payload.actor.model_dump(),
-        targets=[target.model_dump() for target in payload.targets],
-        occurred_at=payload.occurred_at,
-        received_at=datetime.now(timezone.utc),
-        metadata=payload.metadata,
-    )
     try:
-        stored_event, created = await run_in_threadpool(
-            repository.insert_or_get_event,
-            event,
+        stored_event, created = await process_event(
+            payload,
+            application_id=scope.application_id,
+            environment=scope.environment,
+            repository=repository,
+            log_analytics=log_analytics,
         )
+    except UnknownService as exc:
+        raise HTTPException(status_code=422, detail="Unknown source service") from exc
     except EventConflict as exc:
         raise HTTPException(
             status_code=409,
             detail="event_id already exists with different content",
         ) from exc
-
-    response.status_code = 201 if created else 200
-    if (
-        stored_event.action == "user.login"
-        and stored_event.outcome == "failure"
-        and stored_event.actor.get("type") == "user"
-    ):
-        await analyze_login_failure(repository, stored_event)
-    try:
-        await run_in_threadpool(log_analytics.send_event, stored_event)
     except LogAnalyticsDeliveryError as exc:
         raise HTTPException(
             status_code=503,
             detail="Could not forward event to Azure Log Analytics; retry the request",
         ) from exc
+
+    response.status_code = 201 if created else 200
     return stored_event
 
 

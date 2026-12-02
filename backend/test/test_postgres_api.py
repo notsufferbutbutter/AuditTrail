@@ -2,6 +2,8 @@
 
 Uses the database fixtures from test_database.py (needs TEST_DATABASE_URL, otherwise skipped).
 """
+import json
+
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -65,3 +67,28 @@ def test_full_flow_against_postgres(setup):
     alerts = client.get("/v1/alerts", params={"application_id": str(app_id)}).json()
     assert len(alerts) == 1 and alerts[0]["failure_count"] == 5
     assert client.get(f"/v1/alerts/{alerts[0]['id']}").status_code == 200
+
+
+def test_admin_functions_against_postgres(setup):
+    """Upload, key revocation and alert status work with the restricted app role."""
+    client, key, app_id = setup
+    assert client.post("/api/auth/login", headers={"Authorization": "Bearer t"}).status_code == 200
+
+    apps = client.get("/v1/applications").json()
+    assert any(a["id"] == str(app_id) and a["services"][0]["source_id"] == "auth-service" for a in apps)
+
+    lines = "\n".join(json.dumps(payload(f"up-{i}")) for i in range(5))
+    result = client.post("/v1/uploads", params={"application_id": str(app_id), "environment": "dev"},
+                         content=lines.encode()).json()
+    assert result["created"] == 5 and result["rejected"] == []
+
+    alert = client.get("/v1/alerts", params={"application_id": str(app_id)}).json()[0]
+    resolved = client.patch(f"/v1/alerts/{alert['id']}", json={"status": "resolved"}).json()
+    assert resolved["status"] == "resolved"
+
+    key_id = key.split(".", 1)[0]
+    keys = client.get("/v1/api-keys", params={"application_id": str(app_id)}).json()
+    assert keys[0]["key_id"] == key_id and "key_hash" not in keys[0]
+    assert client.post(f"/v1/api-keys/{key_id}/revoke").json()["status"] == "revoked"
+    # A revoked key can no longer send events.
+    assert client.post("/v1/ingest", headers={"X-API-Key": key}, json=payload("after")).status_code == 401

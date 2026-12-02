@@ -1,0 +1,5 @@
+event_id,source_id,action,outcome,actor_type,actor_id,occurred_at,ip
+legacy-csv-1,auth-service,user.login,success,user,bob,2026-12-01T08:01:00Z,198.51.100.21
+legacy-csv-2,auth-service,user.login,success,user,carla,2026-12-01T08:02:00Z,198.51.100.22
+legacy-csv-3,auth-service,user.login,failure,user,bob,2026-12-01T08:03:00Z,198.51.100.23
+legacy-csv-4,auth-service,user.login,success,user,bob,2026-12-01T08:04:00Z,198.51.100.24

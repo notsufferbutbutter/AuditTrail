@@ -1,0 +1,7 @@
+{"event_id": "legacy-1", "source_id": "auth-service", "action": "user.login", "outcome": "failure", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:01:00Z", "metadata": {"ip": "203.0.113.99"}}
+{"event_id": "legacy-2", "source_id": "auth-service", "action": "user.login", "outcome": "failure", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:02:00Z", "metadata": {"ip": "203.0.113.99"}}
+{"event_id": "legacy-3", "source_id": "auth-service", "action": "user.login", "outcome": "failure", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:03:00Z", "metadata": {"ip": "203.0.113.99"}}
+{"event_id": "legacy-4", "source_id": "auth-service", "action": "user.login", "outcome": "failure", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:04:00Z", "metadata": {"ip": "203.0.113.99"}}
+{"event_id": "legacy-5", "source_id": "auth-service", "action": "user.login", "outcome": "failure", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:05:00Z", "metadata": {"ip": "203.0.113.99"}}
+{"event_id": "legacy-6", "source_id": "auth-service", "action": "user.login", "outcome": "failure", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:06:00Z", "metadata": {"ip": "203.0.113.99"}}
+{"event_id": "legacy-7", "source_id": "auth-service", "action": "user.login", "outcome": "success", "actor": {"type": "user", "id": "mallory"}, "occurred_at": "2026-12-01T22:07:00Z", "metadata": {"ip": "203.0.113.99"}}

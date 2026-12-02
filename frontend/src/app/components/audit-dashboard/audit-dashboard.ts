@@ -50,6 +50,7 @@ export class AuditDashboard implements OnInit {
   readonly alerts = signal<AuditAlert[]>([]);
   readonly loading = signal(false);
   readonly error = signal('');
+  readonly updating = signal('');
 
   ngOnInit(): void {
     void this.refresh();
@@ -72,6 +73,22 @@ export class AuditDashboard implements OnInit {
       this.error.set(this.errorMessage(error));
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  /** Mark an alert as handled. The alert stays stored; only its status changes. */
+  async resolve(alert: AuditAlert): Promise<void> {
+    this.updating.set(alert.id);
+    this.error.set('');
+    try {
+      const updated = await firstValueFrom(
+        this.http.patch<AuditAlert>(`/v1/alerts/${alert.id}`, { status: 'resolved' }),
+      );
+      this.alerts.update((alerts) => alerts.map((a) => (a.id === updated.id ? updated : a)));
+    } catch (error) {
+      this.error.set(this.errorMessage(error));
+    } finally {
+      this.updating.set('');
     }
   }
 

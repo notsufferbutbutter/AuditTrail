@@ -95,4 +95,40 @@ describe('AuditDashboard', () => {
 
     expect(fixture.nativeElement.textContent).toContain('Audit storage is unavailable.');
   });
+
+  it('resolves an alert with a PATCH request', async () => {
+    const { events, alerts } = expectDashboardRequests();
+    events.flush([]);
+    alerts.flush([
+      {
+        id: 'alert-1',
+        application_id: 'application-1',
+        environment: 'dev',
+        service_id: 'service-1',
+        rule_code: 'repeated_login_failures',
+        actor_id: 'user-123',
+        severity: 'high',
+        status: 'open',
+        title: 'Repeated login failures',
+        failure_count: 5,
+        last_seen_at: '2026-11-27T00:01:00Z',
+      },
+    ]);
+    await settle();
+
+    const resolve = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((b) => b.textContent?.includes('Resolve'))!;
+    resolve.click();
+    await settle();
+    const request = http.expectOne('/v1/alerts/alert-1');
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ status: 'resolved' });
+    request.flush({ ...request.request.body, id: 'alert-1', status: 'resolved', title: 'Repeated login failures',
+      environment: 'dev', severity: 'high', actor_id: 'user-123', service_id: 'service-1', failure_count: 5,
+      last_seen_at: '2026-11-27T00:01:00Z' });
+    await settle();
+
+    expect(fixture.nativeElement.textContent).toContain('resolved');
+    expect(fixture.nativeElement.textContent).not.toContain('Resolve ');
+  });
 });
