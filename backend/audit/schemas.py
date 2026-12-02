@@ -79,3 +79,45 @@ class AlertRecord(AlertWrite):
     id: UUID
     created_at: datetime
     updated_at: datetime
+
+
+class ServiceInfo(BaseModel):
+    id: UUID
+    source_id: str
+    name: str
+
+
+class ApplicationRecord(BaseModel):
+    id: UUID
+    name: str
+    services: list[ServiceInfo]
+
+
+class ApiKeyRecord(BaseModel):
+    """Public metadata of an API key. The secret and its hash are never returned."""
+
+    key_id: str
+    application_id: UUID
+    environment: Environment
+    status: Literal["active", "revoked"]
+    created_at: datetime
+    expires_at: datetime | None
+    revoked_at: datetime | None
+
+
+class AlertStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: AlertStatus
+
+
+class UploadRejection(BaseModel):
+    line: int
+    error: str
+
+
+class UploadResult(BaseModel):
+    received: int
+    created: int
+    duplicates: int
+    rejected: list[UploadRejection]

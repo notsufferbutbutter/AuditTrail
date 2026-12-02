@@ -45,6 +45,7 @@
                 <th scope="col">Failures</th>
                 <th scope="col">Status</th>
                 <th scope="col">Last seen</th>
+                <th scope="col"><span class="sr-only">Action</span></th>
               </tr>
             </thead>
             <tbody>
@@ -61,6 +62,14 @@
                   <td>{{ alert.failure_count }}</td>
                   <td><span class="badge" [class.status-open]="alert.status === 'open'">{{ alert.status }}</span></td>
                   <td>{{ alert.last_seen_at | date: 'short' }}</td>
+                  <td>
+                    @if (alert.status !== 'resolved') {
+                      <button hlmBtn variant="outline" size="sm" type="button"
+                              [disabled]="updating() === alert.id" (click)="resolve(alert)">
+                        {{ updating() === alert.id ? 'Saving…' : 'Resolve' }}
+                      </button>
+                    }
+                  </td>
                 </tr>
               }
             </tbody>

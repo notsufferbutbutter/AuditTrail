@@ -8,6 +8,8 @@ from uuid import UUID
 from backend.audit.schemas import (
     AlertRecord,
     AlertStatus,
+    ApiKeyRecord,
+    ApplicationRecord,
     AlertWrite,
     Environment,
     EventRecord,
@@ -98,4 +100,20 @@ class AuditRepository(Protocol):
         offset: int,
     ) -> list[AlertRecord]:
         """Filter, then return newest created_at first before applying pagination."""
+        ...
+
+    def set_alert_status(self, alert_id: UUID, status: AlertStatus) -> AlertRecord | None:
+        """Change only the workflow status of an alert (open, acknowledged, resolved)."""
+        ...
+
+    def list_applications(self) -> list[ApplicationRecord]:
+        """Registered applications with their source services."""
+        ...
+
+    def list_api_keys(self, *, application_id: UUID | None) -> list[ApiKeyRecord]:
+        """Key metadata only; never the secret or its hash."""
+        ...
+
+    def revoke_api_key(self, key_id: str) -> ApiKeyRecord | None:
+        """Revoke an active key (idempotent); None if the key does not exist."""
         ...

@@ -13,7 +13,8 @@ from psycopg.types.json import Jsonb
 
 from backend.audit.repository import ApiKeyScope, EventConflict, FailedLoginStats
 from backend.audit.schemas import (
-    AlertRecord, AlertStatus, AlertWrite, Environment, EventRecord, EventWrite, Outcome,
+    AlertRecord, AlertStatus, AlertWrite, ApiKeyRecord, ApplicationRecord, Environment,
+    EventRecord, EventWrite, Outcome, ServiceInfo,
 )
 from backend.db import connect
 from backend.repositories import ApiKeyRepository
@@ -136,3 +137,39 @@ class PostgresAuditRepository:
             {"app": application_id, "env": environment, "status": status,
              "limit": limit, "offset": offset})
         return [AlertRecord(**r) for r in rows]
+
+    def set_alert_status(self, alert_id: UUID, status: AlertStatus) -> AlertRecord | None:
+        rows = self._rows(
+            "UPDATE alerts SET status = %s, updated_at = now() WHERE id = %s RETURNING *",
+            (status, alert_id))
+        return AlertRecord(**rows[0]) if rows else None
+
+    def list_applications(self) -> list[ApplicationRecord]:
+        rows = self._rows(
+            """SELECT a.id, a.name, s.id AS service_id, s.source_id, s.name AS service_name
+               FROM applications a LEFT JOIN services s ON s.application_id = a.id
+               ORDER BY a.name, s.source_id""", ())
+        apps: dict[UUID, ApplicationRecord] = {}
+        for row in rows:
+            app = apps.setdefault(row["id"], ApplicationRecord(id=row["id"], name=row["name"], services=[]))
+            if row["service_id"] is not None:
+                app.services.append(ServiceInfo(id=row["service_id"], source_id=row["source_id"],
+                                                name=row["service_name"]))
+        return list(apps.values())
+
+    def list_api_keys(self, *, application_id: UUID | None) -> list[ApiKeyRecord]:
+        rows = self._rows(
+            """SELECT key_id, application_id, environment, status, created_at, expires_at, revoked_at
+               FROM api_keys WHERE (%(app)s::uuid IS NULL OR application_id = %(app)s)
+               ORDER BY created_at DESC""",
+            {"app": application_id})
+        return [ApiKeyRecord(**r) for r in rows]
+
+    def revoke_api_key(self, key_id: str) -> ApiKeyRecord | None:
+        columns = "key_id, application_id, environment, status, created_at, expires_at, revoked_at"
+        rows = self._rows(
+            f"""UPDATE api_keys SET status = 'revoked', revoked_at = now()
+                WHERE key_id = %s AND status = 'active' RETURNING {columns}""", (key_id,))
+        if not rows:
+            rows = self._rows(f"SELECT {columns} FROM api_keys WHERE key_id = %s", (key_id,))
+        return ApiKeyRecord(**rows[0]) if rows else None

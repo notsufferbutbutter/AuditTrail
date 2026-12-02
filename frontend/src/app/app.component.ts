@@ -2,12 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { AuthService } from './auth.service';
+import { AdminTools } from './components/admin-tools/admin-tools';
 import { AuditDashboard } from './components/audit-dashboard/audit-dashboard';
 import { Login } from './components/login/login';
 
 @Component({
   selector: 'app-root',
-  imports: [Login, AuditDashboard, HlmButton],
+  imports: [Login, AuditDashboard, AdminTools, HlmButton],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
 })

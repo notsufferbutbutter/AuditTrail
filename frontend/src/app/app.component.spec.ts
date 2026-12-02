@@ -38,6 +38,8 @@ describe('Login and dashboard access', () => {
   function flushDashboard() {
     http.expectOne('/v1/events?limit=50').flush([]);
     http.expectOne('/v1/alerts?limit=50').flush([]);
+    http.expectOne('/v1/applications').flush([]);
+    http.expectOne('/v1/api-keys').flush([]);
   }
 
   function click(text: string) {

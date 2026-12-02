@@ -132,3 +132,24 @@ in memory.
 ```bash
 python -m pytest -q backend/test
 ```
+
+## Admin tools (dashboard)
+
+All routes need a signed-in user with the Entra app role `Admin`; routes that
+change data also require the browser's `Origin` to match `APP_ORIGIN`.
+
+| Route | Purpose |
+|---|---|
+| `GET /v1/applications` | Registered applications and their source services |
+| `POST /v1/uploads?application_id=…&environment=…&format=jsonl\|csv` | Upload a log file (raw text body, max 1 MB / 1000 events). Each line goes through the same pipeline as `/v1/ingest` (store append-only, analysis rule, Log Analytics). The uploader's email is stored in `metadata.uploaded_by`. Re-uploading the same file creates no duplicates. |
+| `GET /v1/api-keys` | Key metadata only (never the secret or its hash) |
+| `POST /v1/api-keys/{key_id}/revoke` | Revoke a key; it is rejected immediately (idempotent) |
+| `PATCH /v1/alerts/{id}` | Set alert status `open`, `acknowledged` or `resolved` |
+
+CSV columns: `event_id, source_id, action, outcome, actor_type, actor_id, occurred_at` and optional `ip`.
+Examples: `demo/sample-upload.jsonl` (six failed logins, then a success) and `demo/sample-upload.csv`.
+
+"Delete" in AuditTrail means revoking keys and closing alerts. Audit events can
+never be changed or deleted (database role without UPDATE/DELETE plus trigger).
+Revocations, uploads and alert changes are written to the application log
+(Log Analytics `ContainerAppConsoleLogs_CL`) with the acting user.
