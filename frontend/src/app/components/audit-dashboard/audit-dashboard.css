@@ -169,3 +169,5 @@ td .secondary {
 }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.badge.severity-critical { margin-left: 6px; background: var(--destructive); color: var(--destructive-foreground, #fff); vertical-align: middle; }
+tr:has(.severity-critical) { background: var(--destructive-background); }

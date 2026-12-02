@@ -153,3 +153,14 @@ Examples: `demo/sample-upload.jsonl` (six failed logins, then a success) and `de
 never be changed or deleted (database role without UPDATE/DELETE plus trigger).
 Revocations, uploads and alert changes are written to the application log
 (Log Analytics `ContainerAppConsoleLogs_CL`) with the acting user.
+
+## Analysis rules
+
+| Rule (`rule_code`) | Triggers when | Severity | Also in Azure Monitor |
+|---|---|---|---|
+| `repeated_login_failures` | 5+ failed `user.login` events for one user and service within 5 minutes | high | `infra/repeated-login-failures.kql` (severity 2) |
+| `login_success_after_failures` | a successful login right after 5+ failures in the 5 minutes before (possible account takeover) | critical | `infra/login-success-after-failures.kql` (severity 0) |
+
+Rules run for newly stored events only, so retries do not duplicate alerts.
+Migration `002_alert_severity_critical.sql` must be applied before deploying the
+takeover rule (it allows the severity `critical`).

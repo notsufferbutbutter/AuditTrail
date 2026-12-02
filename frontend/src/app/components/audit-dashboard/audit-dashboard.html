@@ -31,7 +31,7 @@
       <div class="section-heading">
         <div>
           <h2 id="alerts-title">Alerts</h2>
-          <p>Repeated login failures and other detected activity.</p>
+          <p>Repeated login failures, possible account takeovers and other detected activity.</p>
         </div>
       </div>
 
@@ -52,8 +52,16 @@
               @for (alert of alerts(); track alert.id) {
                 <tr>
                   <td>
-                    <strong>{{ alert.title }}</strong>
+                    <strong>
+                      {{ alert.title }}
+                      @if (alert.severity === 'critical') {
+                        <span class="badge severity-critical">critical</span>
+                      }
+                    </strong>
                     <span class="secondary">{{ alert.environment }} · {{ alert.severity }}</span>
+                    @if (alert.description) {
+                      <span class="secondary">{{ alert.description }}</span>
+                    }
                   </td>
                   <td>
                     <span>{{ alert.actor_id }}</span>
