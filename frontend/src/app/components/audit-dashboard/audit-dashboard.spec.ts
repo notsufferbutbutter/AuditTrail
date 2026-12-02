@@ -131,4 +131,30 @@ describe('AuditDashboard', () => {
     expect(fixture.nativeElement.textContent).toContain('resolved');
     expect(fixture.nativeElement.textContent).not.toContain('Resolve ');
   });
+
+  it('highlights critical alerts and shows their description', async () => {
+    const { events, alerts } = expectDashboardRequests();
+    events.flush([]);
+    alerts.flush([
+      {
+        id: 'alert-2',
+        application_id: 'application-1',
+        environment: 'prod',
+        service_id: 'service-1',
+        rule_code: 'login_success_after_failures',
+        actor_id: 'eve',
+        severity: 'critical',
+        status: 'open',
+        title: 'Possible account takeover',
+        description: 'Successful login for actor eve after 6 failed attempts within five minutes.',
+        failure_count: 6,
+        last_seen_at: '2026-12-04T09:12:00Z',
+      },
+    ]);
+    await settle();
+
+    const badge = fixture.nativeElement.querySelector('.severity-critical');
+    expect(badge?.textContent).toContain('critical');
+    expect(fixture.nativeElement.textContent).toContain('after 6 failed attempts');
+  });
 });

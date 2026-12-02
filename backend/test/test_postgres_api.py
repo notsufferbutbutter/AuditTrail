@@ -92,3 +92,15 @@ def test_admin_functions_against_postgres(setup):
     assert client.post(f"/v1/api-keys/{key_id}/revoke").json()["status"] == "revoked"
     # A revoked key can no longer send events.
     assert client.post("/v1/ingest", headers={"X-API-Key": key}, json=payload("after")).status_code == 401
+
+
+def test_takeover_alert_with_critical_severity_in_postgres(setup):
+    """Migration 002 allows severity 'critical'; the app role can store the alert."""
+    client, key, app_id = setup
+    ingest = lambda p: client.post("/v1/ingest", headers={"X-API-Key": key}, json=p)
+    for i in range(5):
+        assert ingest(payload(f"t-{i}")).status_code == 201
+    assert ingest(payload("t-ok", outcome="success")).status_code == 201
+    assert client.post("/api/auth/login", headers={"Authorization": "Bearer t"}).status_code == 200
+    alerts = client.get("/v1/alerts", params={"application_id": str(app_id)}).json()
+    assert any(a["rule_code"] == "login_success_after_failures" and a["severity"] == "critical" for a in alerts)

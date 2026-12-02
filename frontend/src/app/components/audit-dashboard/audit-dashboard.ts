@@ -33,6 +33,7 @@ interface AuditAlert {
   severity: string;
   status: string;
   title: string;
+  description?: string;
   failure_count: number;
   last_seen_at: string;
 }

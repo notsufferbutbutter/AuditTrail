@@ -3,6 +3,9 @@ param workspaceName string = 'workspace-audittrailrg3L0F'
 param location string = 'germanywestcentral'
 param dcrName string = 'audittrail-events-dcr'
 param alertRuleName string = 'audittrail-repeated-login-failures'
+
+@description('Name of the account-takeover alert rule.')
+param takeoverAlertRuleName string = 'audittrail-login-success-after-failures'
 @description('Principal (object) ID of the Container App runtime managed identity.')
 param runtimeIdentityPrincipalId string
 
@@ -110,6 +113,44 @@ resource failedLoginAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = 
       allOf: [
         {
           query: loadTextContent('repeated-login-failures.kql')
+          timeAggregation: 'Count'
+          operator: 'GreaterThan'
+          threshold: 0
+          dimensions: [
+            { name: 'ApplicationId', operator: 'Include', values: ['*'] }
+            { name: 'Environment', operator: 'Include', values: ['*'] }
+            { name: 'ServiceId', operator: 'Include', values: ['*'] }
+            { name: 'ActorId', operator: 'Include', values: ['*'] }
+          ]
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+  }
+  dependsOn: [auditTable, dcr]
+}
+
+resource takeoverAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
+  name: takeoverAlertRuleName
+  location: location
+  kind: 'LogAlert'
+  properties: {
+    displayName: 'AuditTrail: possible account takeover'
+    description: 'Successful login right after five or more failed logins for the same user and service within five minutes.'
+    severity: 0
+    enabled: true
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    scopes: [workspace.id]
+    autoMitigate: true
+    checkWorkspaceAlertsStorageConfigured: false
+    criteria: {
+      allOf: [
+        {
+          query: loadTextContent('login-success-after-failures.kql')
           timeAggregation: 'Count'
           operator: 'GreaterThan'
           threshold: 0

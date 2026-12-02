@@ -1,0 +1,10 @@
+AuditTrail_CL
+| where ReceivedAt >= ago(5m)
+| where Action == "user.login"
+| where ActorType == "user"
+| summarize Failures = dcountif(EventId, Outcome == "failure"),
+            LastFailure = maxif(ReceivedAt, Outcome == "failure"),
+            LastSuccess = maxif(ReceivedAt, Outcome == "success")
+    by ApplicationId, Environment, ServiceId, ActorId
+| where Failures >= 5 and isnotnull(LastSuccess) and LastSuccess >= LastFailure
+| project ApplicationId, Environment, ServiceId, ActorId, Failures

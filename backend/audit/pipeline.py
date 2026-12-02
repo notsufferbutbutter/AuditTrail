@@ -10,7 +10,7 @@ from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
 
-from backend.audit.analysis import analyze_login_failure
+from backend.audit.analysis import analyze_login_failure, analyze_login_success
 from backend.audit.log_analytics import LogAnalyticsIngestor
 from backend.audit.repository import AuditRepository
 from backend.audit.schemas import Environment, EventInput, EventRecord, EventWrite
@@ -55,11 +55,10 @@ async def process_event(
         metadata=metadata,
     )
     stored, created = await run_in_threadpool(repository.insert_or_get_event, event)
-    if (
-        stored.action == "user.login"
-        and stored.outcome == "failure"
-        and stored.actor.get("type") == "user"
-    ):
-        await analyze_login_failure(repository, stored)
+    if created and stored.action == "user.login" and stored.actor.get("type") == "user":
+        if stored.outcome == "failure":
+            await analyze_login_failure(repository, stored)
+        else:
+            await analyze_login_success(repository, stored)
     await run_in_threadpool(log_analytics.send_event, stored)
     return stored, created
