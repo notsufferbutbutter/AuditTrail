@@ -13,6 +13,10 @@
     <div class="dashboard-error" role="alert">{{ error() }}</div>
   }
 
+  @if (detailError()) {
+    <div class="dashboard-error" role="alert">{{ detailError() }}</div>
+  }
+
   @if (loading()) {
     <p class="dashboard-status" role="status">Loading audit data…</p>
   } @else if (!error()) {
@@ -70,7 +74,10 @@
                   <td>{{ alert.failure_count }}</td>
                   <td><span class="badge" [class.status-open]="alert.status === 'open'">{{ alert.status }}</span></td>
                   <td>{{ alert.last_seen_at | date: 'short' }}</td>
-                  <td>
+                  <td class="row-actions">
+                    <button hlmBtn variant="ghost" size="sm" type="button"
+                            [attr.aria-label]="'Details for ' + alert.title + ' ' + alert.actor_id"
+                            [disabled]="detailLoading()" (click)="showAlert(alert)">Details</button>
                     @if (alert.status !== 'resolved') {
                       <button hlmBtn variant="outline" size="sm" type="button"
                               [disabled]="updating() === alert.id" (click)="resolve(alert)">
@@ -106,6 +113,7 @@
                 <th scope="col">Actor</th>
                 <th scope="col">Service / environment</th>
                 <th scope="col">Outcome</th>
+                <th scope="col"><span class="sr-only">Action</span></th>
               </tr>
             </thead>
             <tbody>
@@ -126,6 +134,11 @@
                       {{ event.outcome }}
                     </span>
                   </td>
+                  <td>
+                    <button hlmBtn variant="ghost" size="sm" type="button"
+                            [attr.aria-label]="'Details for event ' + event.event_id"
+                            [disabled]="detailLoading()" (click)="showEvent(event)">Details</button>
+                  </td>
                 </tr>
               }
             </tbody>
@@ -135,5 +148,76 @@
         <p class="empty-state">No events to show yet. Send an event to the ingest API.</p>
       }
     </section>
+  }
+
+  @if (selected(); as sel) {
+    <div class="detail-backdrop" (click)="closeDetail()"></div>
+    <aside class="detail-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div class="section-heading">
+        <h2 id="detail-title">{{ sel.kind === 'event' ? 'Event details' : 'Alert details' }}</h2>
+        <button hlmBtn variant="outline" size="sm" type="button" (click)="closeDetail()">Close</button>
+      </div>
+
+      @if (sel.kind === 'event') {
+        <dl class="detail-list">
+          <dt>Action</dt><dd>{{ sel.event.action }}</dd>
+          <dt>Outcome</dt><dd>{{ sel.event.outcome }}</dd>
+          <dt>Actor</dt><dd>{{ sel.event.actor.id }} ({{ sel.event.actor.type }})</dd>
+          <dt>Occurred</dt><dd>{{ sel.event.occurred_at | date: 'medium' }}</dd>
+          <dt>Received</dt><dd>{{ sel.event.received_at | date: 'medium' }}</dd>
+          <dt>Environment</dt><dd>{{ sel.event.environment }}</dd>
+          <dt>Event ID</dt><dd class="mono">{{ sel.event.event_id }}</dd>
+          <dt>Record ID</dt><dd class="mono">{{ sel.event.id }}</dd>
+          <dt>Application</dt><dd class="mono">{{ sel.event.application_id }}</dd>
+          <dt>Service</dt><dd class="mono">{{ sel.event.service_id }}</dd>
+        </dl>
+        @if (sel.event.targets?.length) {
+          <h3>Targets</h3>
+          <pre>{{ sel.event.targets | json }}</pre>
+        }
+        @if (sel.event.metadata) {
+          <h3>Metadata</h3>
+          <pre>{{ sel.event.metadata | json }}</pre>
+        }
+        <p class="secondary">Audit events are append-only and cannot be changed or deleted here.</p>
+      } @else {
+        <dl class="detail-list">
+          <dt>Title</dt><dd>{{ sel.alert.title }}</dd>
+          <dt>Severity</dt><dd>{{ sel.alert.severity }}</dd>
+          <dt>Status</dt><dd>{{ sel.alert.status }}</dd>
+          <dt>Rule</dt><dd class="mono">{{ sel.alert.rule_code }}</dd>
+          <dt>Actor</dt><dd>{{ sel.alert.actor_id }}</dd>
+          <dt>Failures</dt><dd>{{ sel.alert.failure_count }}</dd>
+          @if (sel.alert.window_start) {
+            <dt>Window</dt>
+            <dd>{{ sel.alert.window_start | date: 'medium' }} – {{ sel.alert.window_end | date: 'mediumTime' }}</dd>
+          }
+          <dt>Last seen</dt><dd>{{ sel.alert.last_seen_at | date: 'medium' }}</dd>
+          <dt>Environment</dt><dd>{{ sel.alert.environment }}</dd>
+          <dt>Service</dt><dd class="mono">{{ sel.alert.service_id }}</dd>
+        </dl>
+        @if (sel.alert.description) {
+          <p>{{ sel.alert.description }}</p>
+        }
+        <h3>Related events</h3>
+        @if (relatedEvents(sel.alert).length) {
+          <ul class="related-list">
+            @for (event of relatedEvents(sel.alert); track event.id) {
+              <li>
+                <span class="badge" [class.outcome-failure]="event.outcome === 'failure'">{{ event.outcome }}</span>
+                {{ event.action }} · {{ event.received_at | date: 'mediumTime' }}
+                <button hlmBtn variant="ghost" size="sm" type="button" (click)="showEvent(event)">Open</button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="secondary">None of the related events are in the latest 50 events.</p>
+        }
+        @if (sel.alert.status !== 'resolved') {
+          <button hlmBtn size="sm" type="button" [disabled]="updating() === sel.alert.id"
+                  (click)="resolve(sel.alert); closeDetail()">Resolve</button>
+        }
+      }
+    </aside>
   }
 </main>

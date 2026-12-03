@@ -157,4 +157,93 @@ describe('AuditDashboard', () => {
     expect(badge?.textContent).toContain('critical');
     expect(fixture.nativeElement.textContent).toContain('after 6 failed attempts');
   });
+
+  function buttonWith(label: string): HTMLButtonElement {
+    return Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((b) => b.textContent?.trim() === label)!;
+  }
+
+  const storedEvent = {
+    id: 'event-1',
+    event_id: 'evt-001',
+    application_id: 'application-1',
+    environment: 'dev',
+    service_id: 'service-1',
+    action: 'user.login',
+    outcome: 'failure',
+    actor: { type: 'user', id: 'eve' },
+    targets: [],
+    occurred_at: '2026-12-04T09:10:00Z',
+    received_at: '2026-12-04T09:10:01Z',
+    metadata: { ip: '203.0.113.77' },
+  };
+
+  it('opens the full record of a single event', async () => {
+    const { events, alerts } = expectDashboardRequests();
+    events.flush([storedEvent]);
+    alerts.flush([]);
+    await settle();
+
+    buttonWith('Details').click();
+    await settle();
+    http.expectOne('/v1/events/event-1').flush(storedEvent);
+    await settle();
+
+    const panel = fixture.nativeElement.querySelector('[role="dialog"]');
+    expect(panel?.textContent).toContain('Event details');
+    expect(panel?.textContent).toContain('203.0.113.77');
+    expect(panel?.textContent).toContain('evt-001');
+
+    buttonWith('Close').click();
+    await settle();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('shows an alert with its related events', async () => {
+    const alert = {
+      id: 'alert-9',
+      application_id: 'application-1',
+      environment: 'dev',
+      service_id: 'service-1',
+      rule_code: 'login_success_after_failures',
+      actor_id: 'eve',
+      severity: 'critical',
+      status: 'open',
+      title: 'Possible account takeover',
+      failure_count: 6,
+      window_start: '2026-12-04T09:05:00Z',
+      window_end: '2026-12-04T09:12:00Z',
+      last_seen_at: '2026-12-04T09:12:00Z',
+    };
+    const { events, alerts } = expectDashboardRequests();
+    events.flush([storedEvent, { ...storedEvent, id: 'event-2', actor: { type: 'user', id: 'anna' } }]);
+    alerts.flush([alert]);
+    await settle();
+
+    Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((b) => b.getAttribute('aria-label')?.startsWith('Details for Possible'))!.click();
+    await settle();
+    http.expectOne('/v1/alerts/alert-9').flush(alert);
+    await settle();
+
+    const panel = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(panel.textContent).toContain('Alert details');
+    expect(panel.textContent).toContain('login_success_after_failures');
+    expect(panel.querySelectorAll('.related-list li').length).toBe(1);
+  });
+
+  it('explains when a record cannot be found', async () => {
+    const { events, alerts } = expectDashboardRequests();
+    events.flush([storedEvent]);
+    alerts.flush([]);
+    await settle();
+
+    buttonWith('Details').click();
+    await settle();
+    http.expectOne('/v1/events/event-1').flush({ detail: 'Event not found' }, { status: 404, statusText: 'Not Found' });
+    await settle();
+
+    expect(fixture.nativeElement.textContent).toContain('no longer exists');
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

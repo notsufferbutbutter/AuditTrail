@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, JsonPipe } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -19,8 +19,10 @@ interface AuditEvent {
   action: string;
   outcome: 'success' | 'failure';
   actor: Actor;
+  targets?: Record<string, unknown>[];
   occurred_at: string;
   received_at: string;
+  metadata?: Record<string, unknown> | null;
 }
 
 interface AuditAlert {
@@ -35,12 +37,19 @@ interface AuditAlert {
   title: string;
   description?: string;
   failure_count: number;
+  window_start?: string;
+  window_end?: string;
+  first_seen_at?: string;
   last_seen_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
+
+type Selection = { kind: 'event'; event: AuditEvent } | { kind: 'alert'; alert: AuditAlert };
 
 @Component({
   selector: 'app-audit-dashboard',
-  imports: [DatePipe, HlmButton, HlmCard],
+  imports: [DatePipe, JsonPipe, HlmButton, HlmCard],
   templateUrl: './audit-dashboard.html',
   styleUrl: './audit-dashboard.css',
 })
@@ -52,6 +61,9 @@ export class AuditDashboard implements OnInit {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly updating = signal('');
+  readonly selected = signal<Selection | null>(null);
+  readonly detailLoading = signal(false);
+  readonly detailError = signal('');
 
   ngOnInit(): void {
     void this.refresh();
@@ -90,6 +102,55 @@ export class AuditDashboard implements OnInit {
       this.error.set(this.errorMessage(error));
     } finally {
       this.updating.set('');
+    }
+  }
+
+  /** Load one event by id so the detail view always shows the full stored record. */
+  async showEvent(event: AuditEvent): Promise<void> {
+    await this.loadDetail(async () => {
+      const full = await firstValueFrom(this.http.get<AuditEvent>(`/v1/events/${event.id}`));
+      this.selected.set({ kind: 'event', event: full });
+    });
+  }
+
+  /** Load one alert by id; its related events are taken from the loaded event list. */
+  async showAlert(alert: AuditAlert): Promise<void> {
+    await this.loadDetail(async () => {
+      const full = await firstValueFrom(this.http.get<AuditAlert>(`/v1/alerts/${alert.id}`));
+      this.selected.set({ kind: 'alert', alert: full });
+    });
+  }
+
+  closeDetail(): void {
+    this.selected.set(null);
+    this.detailError.set('');
+  }
+
+  /** Events of the same actor and service inside the alert's time window. */
+  relatedEvents(alert: AuditAlert): AuditEvent[] {
+    const start = alert.window_start ? Date.parse(alert.window_start) : Number.NEGATIVE_INFINITY;
+    const end = Date.parse(alert.window_end ?? alert.last_seen_at);
+    return this.events().filter((e) => {
+      const t = Date.parse(e.received_at);
+      return e.actor.id === alert.actor_id && e.service_id === alert.service_id
+        && e.environment === alert.environment && t >= start && t <= end;
+    });
+  }
+
+  private async loadDetail(load: () => Promise<void>): Promise<void> {
+    this.detailLoading.set(true);
+    this.detailError.set('');
+    try {
+      await load();
+    } catch (error) {
+      this.selected.set(null);
+      this.detailError.set(
+        error instanceof HttpErrorResponse && error.status === 404
+          ? 'This record no longer exists or you are not allowed to see it.'
+          : this.errorMessage(error),
+      );
+    } finally {
+      this.detailLoading.set(false);
     }
   }
 
