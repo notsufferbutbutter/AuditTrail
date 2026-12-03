@@ -17,6 +17,8 @@ class Settings:
     log_analytics_endpoint: str | None = None
     log_analytics_dcr_id: str | None = None
     log_analytics_stream_name: str = "Custom-AuditTrail_CL"
+    # Shared secret for the Azure Monitor webhook (Container App secret). None = webhook off.
+    monitor_webhook_token: str | None = None
 
     def __post_init__(self):
         parts = urlsplit(self.origin)
@@ -26,6 +28,8 @@ class Settings:
             raise ValueError(
                 "Set both LOG_ANALYTICS_ENDPOINT and LOG_ANALYTICS_DCR_ID to enable Log Analytics"
             )
+        if self.monitor_webhook_token is not None and len(self.monitor_webhook_token) < 32:
+            raise ValueError("AZURE_MONITOR_WEBHOOK_TOKEN must be at least 32 characters long")
         if self.log_analytics_endpoint:
             endpoint = urlsplit(self.log_analytics_endpoint)
             if endpoint.scheme != "https" or not endpoint.netloc:
@@ -59,4 +63,5 @@ class Settings:
                 "LOG_ANALYTICS_STREAM_NAME",
                 "Custom-AuditTrail_CL",
             ),
+            monitor_webhook_token=os.getenv("AZURE_MONITOR_WEBHOOK_TOKEN") or None,
         )

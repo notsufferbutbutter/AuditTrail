@@ -104,3 +104,19 @@ def test_takeover_alert_with_critical_severity_in_postgres(setup):
     assert client.post("/api/auth/login", headers={"Authorization": "Bearer t"}).status_code == 200
     alerts = client.get("/v1/alerts", params={"application_id": str(app_id)}).json()
     assert any(a["rule_code"] == "login_success_after_failures" and a["severity"] == "critical" for a in alerts)
+
+
+def test_azure_monitor_alert_roundtrip_against_postgres(database):  # noqa: F811
+    from backend.audit.azure_monitor import parse_common_alert
+    from backend.test.test_azure_monitor import common_alert
+
+    _, app_info = database
+    repository = PostgresAuditRepository(lambda: psycopg.connect(app_info))
+    fired = repository.upsert_cloud_alert(parse_common_alert(common_alert(alert_id="pg-1")))
+    resolved = repository.upsert_cloud_alert(parse_common_alert(common_alert("Resolved", alert_id="pg-1")))
+    assert resolved.id == fired.id and resolved.monitor_condition == "Resolved"
+    assert resolved.dimensions["ActorId"] == "eve"
+    assert any(a.azure_alert_id == "pg-1" for a in repository.list_cloud_alerts(limit=10))
+
+    with psycopg.connect(app_info, autocommit=True) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute("DELETE FROM cloud_alerts")                       # least privilege: no delete

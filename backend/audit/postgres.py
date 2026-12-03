@@ -13,7 +13,8 @@ from psycopg.types.json import Jsonb
 
 from backend.audit.repository import ApiKeyScope, EventConflict, FailedLoginStats
 from backend.audit.schemas import (
-    AlertRecord, AlertStatus, AlertWrite, ApiKeyRecord, ApplicationRecord, Environment,
+    AlertRecord, AlertStatus, AlertWrite, ApiKeyRecord, ApplicationRecord, CloudAlertRecord,
+    CloudAlertWrite, Environment,
     EventRecord, EventWrite, Outcome, ServiceInfo,
 )
 from backend.db import connect
@@ -178,3 +179,26 @@ class PostgresAuditRepository:
         if not rows:
             rows = self._rows(f"SELECT {columns} FROM api_keys WHERE key_id = %s", (key_id,))
         return ApiKeyRecord(**rows[0]) if rows else None
+
+    def upsert_cloud_alert(self, alert: CloudAlertWrite) -> CloudAlertRecord:
+        params = alert.model_dump()
+        params["dimensions"] = Jsonb(params["dimensions"])
+        rows = self._rows(
+            """INSERT INTO cloud_alerts (azure_alert_id, rule_name, severity, monitor_condition, description,
+                                         application_id, environment, service_id, actor_id, dimensions,
+                                         fired_at, resolved_at, results_link)
+               VALUES (%(azure_alert_id)s, %(rule_name)s, %(severity)s, %(monitor_condition)s, %(description)s,
+                       %(application_id)s, %(environment)s, %(service_id)s, %(actor_id)s, %(dimensions)s,
+                       %(fired_at)s, %(resolved_at)s, %(results_link)s)
+               ON CONFLICT (azure_alert_id) DO UPDATE
+                   SET monitor_condition = EXCLUDED.monitor_condition,
+                       resolved_at = COALESCE(EXCLUDED.resolved_at, cloud_alerts.resolved_at),
+                       updated_at = now()
+               RETURNING *""",
+            params)
+        return CloudAlertRecord(**rows[0])
+
+    def list_cloud_alerts(self, *, limit: int) -> list[CloudAlertRecord]:
+        rows = self._rows("SELECT * FROM cloud_alerts ORDER BY fired_at DESC, id DESC LIMIT %s", (limit,))
+        return [CloudAlertRecord(**r) for r in rows]
+

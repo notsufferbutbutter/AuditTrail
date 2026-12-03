@@ -11,6 +11,8 @@ from backend.audit.schemas import (
     ApiKeyRecord,
     ApplicationRecord,
     AlertWrite,
+    CloudAlertRecord,
+    CloudAlertWrite,
     Environment,
     EventRecord,
     EventWrite,
@@ -116,4 +118,12 @@ class AuditRepository(Protocol):
 
     def revoke_api_key(self, key_id: str) -> ApiKeyRecord | None:
         """Revoke an active key (idempotent); None if the key does not exist."""
+        ...
+
+    def upsert_cloud_alert(self, alert: CloudAlertWrite) -> CloudAlertRecord:
+        """Insert an Azure Monitor alert; a later notification for the same alert ID updates its state."""
+        ...
+
+    def list_cloud_alerts(self, *, limit: int) -> list[CloudAlertRecord]:
+        """Newest fired_at first."""
         ...

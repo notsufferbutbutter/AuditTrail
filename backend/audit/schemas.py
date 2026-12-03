@@ -121,3 +121,27 @@ class UploadResult(BaseModel):
     created: int
     duplicates: int
     rejected: list[UploadRejection]
+
+
+class CloudAlertWrite(BaseModel):
+    """An alert raised by Azure Monitor and delivered to our webhook."""
+
+    azure_alert_id: str = Field(min_length=1, max_length=400)
+    rule_name: str = Field(min_length=1, max_length=200)
+    severity: Literal["low", "medium", "high", "critical"]
+    monitor_condition: Literal["Fired", "Resolved"]
+    description: str | None = Field(default=None, max_length=2000)
+    application_id: str | None = None
+    environment: str | None = Field(default=None, max_length=10)
+    service_id: str | None = None
+    actor_id: str | None = None
+    dimensions: dict[str, str] = {}
+    fired_at: datetime
+    resolved_at: datetime | None = None
+    results_link: str | None = None
+
+
+class CloudAlertRecord(CloudAlertWrite):
+    id: UUID
+    received_at: datetime
+    updated_at: datetime

@@ -19,9 +19,13 @@ describe('AuditDashboard', () => {
 
   afterEach(() => http.verify());
 
+  // Reply for the optional Azure Monitor request.
+  let cloudAlertsReply: unknown[] = [];
+
   function expectDashboardRequests() {
     const events = http.expectOne('/v1/events?limit=50');
     const alerts = http.expectOne('/v1/alerts?limit=50');
+    http.expectOne('/v1/cloud-alerts?limit=20').flush(cloudAlertsReply);
     return { events, alerts };
   }
 
@@ -245,5 +249,30 @@ describe('AuditDashboard', () => {
 
     expect(fixture.nativeElement.textContent).toContain('no longer exists');
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('shows alerts that Azure Monitor sent to the webhook', async () => {
+    cloudAlertsReply = [{
+      id: 'cloud-1',
+      rule_name: 'audittrail-login-success-after-failures',
+      severity: 'critical',
+      monitor_condition: 'Fired',
+      description: 'Possible account takeover',
+      environment: 'prod',
+      actor_id: 'eve',
+      fired_at: '2026-12-04T09:12:00Z',
+      results_link: 'https://portal.azure.com/#results',
+    }];
+    const { events, alerts } = expectDashboardRequests();
+    events.flush([]);
+    alerts.flush([]);
+    await settle();
+    cloudAlertsReply = [];
+
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Azure Monitor alerts');
+    expect(text).toContain('audittrail-login-success-after-failures');
+    expect(text).toContain('Fired');
+    expect(fixture.nativeElement.querySelector('a[href="https://portal.azure.com/#results"]')).not.toBeNull();
   });
 });

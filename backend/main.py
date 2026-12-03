@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.audit.postgres import PostgresAuditRepository
 from backend.audit.log_analytics import create_log_analytics_ingestor
 from backend.audit.admin_routes import router as admin_router
+from backend.audit.azure_monitor import router as azure_monitor_router
 from backend.audit.routes import router as audit_router
 from backend.auth.dependencies import current_user
 from backend.auth.entra import EntraTokens
@@ -126,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(audit_router)
     app.include_router(admin_router)
+    app.include_router(azure_monitor_router)
 
     # Registered last so that the API routes above are found first.
     if frontend_dir.is_dir():

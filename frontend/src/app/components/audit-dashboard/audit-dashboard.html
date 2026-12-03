@@ -95,6 +95,71 @@
       }
     </section>
 
+    <section hlmCard class="data-card" aria-labelledby="cloud-alerts-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="cloud-alerts-title">Azure Monitor alerts</h2>
+          <p>Raised by the KQL alert rules in Azure Monitor and stored here via webhook.</p>
+        </div>
+      </div>
+
+      @if (cloudAlertsUnavailable()) {
+        <p class="empty-state">Azure Monitor alerts could not be loaded.</p>
+      } @else if (cloudAlerts().length) {
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Rule</th>
+                <th scope="col">Actor / environment</th>
+                <th scope="col">State</th>
+                <th scope="col">Fired</th>
+                <th scope="col"><span class="sr-only">Link</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (alert of cloudAlerts(); track alert.id) {
+                <tr>
+                  <td>
+                    <strong>
+                      {{ alert.rule_name }}
+                      @if (alert.severity === 'critical') {
+                        <span class="badge severity-critical">critical</span>
+                      }
+                    </strong>
+                    <span class="secondary">{{ alert.severity }}</span>
+                    @if (alert.description) {
+                      <span class="secondary">{{ alert.description }}</span>
+                    }
+                  </td>
+                  <td>
+                    <span>{{ alert.actor_id || '–' }}</span>
+                    <span class="secondary">{{ alert.environment || '–' }}</span>
+                  </td>
+                  <td>
+                    <span class="badge" [class.status-open]="alert.monitor_condition === 'Fired'">
+                      {{ alert.monitor_condition }}
+                    </span>
+                    @if (alert.resolved_at) {
+                      <span class="secondary">{{ alert.resolved_at | date: 'short' }}</span>
+                    }
+                  </td>
+                  <td>{{ alert.fired_at | date: 'short' }}</td>
+                  <td>
+                    @if (alert.results_link) {
+                      <a [href]="alert.results_link" target="_blank" rel="noopener noreferrer">Open in Azure</a>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="empty-state">No Azure Monitor alerts yet.</p>
+      }
+    </section>
+
     <section hlmCard class="data-card" aria-labelledby="events-title">
       <div class="section-heading">
         <div>
