@@ -171,3 +171,69 @@ td .secondary {
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .badge.severity-critical { margin-left: 6px; background: var(--destructive); color: var(--destructive-foreground, #fff); vertical-align: middle; }
 tr:has(.severity-critical) { background: var(--destructive-background); }
+
+.row-actions {
+  white-space: nowrap;
+}
+
+.detail-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.25);
+  z-index: 40;
+}
+
+.detail-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(480px, 100%);
+  overflow-y: auto;
+  padding: 24px;
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  z-index: 50;
+}
+
+.detail-panel h3 {
+  margin: 20px 0 8px;
+  font-size: 15px;
+}
+
+.detail-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.detail-list dt {
+  color: var(--muted-foreground);
+}
+
+.detail-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mono,
+.detail-panel pre {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.detail-panel pre {
+  padding: 12px;
+  overflow-x: auto;
+  background: var(--muted);
+  border-radius: 6px;
+}
+
+.related-list {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
