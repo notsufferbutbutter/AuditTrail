@@ -14,7 +14,10 @@ psycopg = pytest.importorskip("psycopg")
 from psycopg.conninfo import conninfo_to_dict, make_conninfo  # noqa: E402
 
 from backend.migrate import migrate  # noqa: E402
-from backend.repositories import AlertRepository, ApiKeyRepository, EventRepository  # noqa: E402
+from backend.audit.postgres import PostgresAuditRepository  # noqa: E402
+from backend.audit.repository import EventConflict  # noqa: E402
+from backend.audit.schemas import AlertWrite, EventWrite  # noqa: E402
+from backend.repositories import ApiKeyRepository  # noqa: E402
 
 ADMIN_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="TEST_DATABASE_URL not set")
@@ -30,7 +33,7 @@ def database():
     owner_info = make_conninfo(ADMIN_URL, dbname=name)
     with psycopg.connect(owner_info) as owner:
         migrate(owner)
-        owner.execute(f"DROP ROLE IF EXISTS app_test")
+        owner.execute("DROP ROLE IF EXISTS app_test")
         owner.execute(f"CREATE ROLE app_test LOGIN PASSWORD '{app_password}' IN ROLE audittrail_app")
         owner.commit()
     params = conninfo_to_dict(owner_info) | {"user": "app_test", "password": app_password}
@@ -62,10 +65,18 @@ def app_with_service(owner):
     return app_id, service_id
 
 
-def event(event_id="evt-001", outcome="failure"):
-    return {"event_id": event_id, "source_id": "auth-service", "action": "user.login",
-            "outcome": outcome, "actor": {"type": "user", "id": "user-123"},
-            "targets": [], "occurred_at": NOW, "metadata": {"ip": "203.0.113.5"}}
+@pytest.fixture
+def repo(database):
+    """The data layer the running app uses, connected with the app's restricted role."""
+    return PostgresAuditRepository(lambda: psycopg.connect(database[1]))
+
+
+def event(app_id, service_id, event_id="evt-001", environment="dev", **overrides) -> EventWrite:
+    fields = {"event_id": event_id, "application_id": app_id, "environment": environment,
+              "service_id": service_id, "action": "user.login", "outcome": "failure",
+              "actor": {"type": "user", "id": "user-123"}, "targets": [], "occurred_at": NOW,
+              "received_at": NOW, "metadata": {"ip": "203.0.113.5"}}
+    return EventWrite(**(fields | overrides))
 
 
 def test_migrations_run_once(owner):
@@ -91,77 +102,69 @@ def test_invalid_keys_rejected(app_conn, presented):
     assert ApiKeyRepository(app_conn).verify(presented) is None
 
 
-def test_wrong_secret_revoked_and_expired_keys_rejected(app_conn, app_with_service):
+def test_wrong_secret_revoked_and_expired_keys_rejected(app_conn, repo, app_with_service):
     keys = ApiKeyRepository(app_conn)
     key = keys.create(app_with_service[0], "dev")
     assert keys.verify(key.key_id + "." + "x" * 43) is None
-    assert keys.revoke(key.key_id) and keys.verify(key.plaintext) is None
+    assert repo.revoke_api_key(key.key_id).status == "revoked"
+    assert keys.verify(key.plaintext) is None
     expired = keys.create(app_with_service[0], "dev", expires_at=NOW - timedelta(minutes=1))
     assert keys.verify(expired.plaintext) is None
 
 
-def test_event_insert_and_duplicate_is_idempotent(app_conn, app_with_service):
-    keys, events = ApiKeyRepository(app_conn), EventRepository(app_conn)
-    scope = keys.verify(keys.create(app_with_service[0], "dev").plaintext)
-    first, created = events.insert(scope, event("evt-dup"))
-    again, created_again = events.insert(scope, event("evt-dup"))
-    assert created and not created_again and first["id"] == again["id"]
-    assert first["service_id"] == app_with_service[1]
+def test_event_insert_and_duplicate_is_idempotent(repo, app_with_service):
+    first, created = repo.insert_or_get_event(event(*app_with_service, "evt-dup"))
+    again, created_again = repo.insert_or_get_event(event(*app_with_service, "evt-dup"))
+    assert created and not created_again and first.id == again.id
+    with pytest.raises(EventConflict):
+        repo.insert_or_get_event(event(*app_with_service, "evt-dup", action="user.logout"))
 
 
-def test_same_event_id_in_other_environment_is_not_a_duplicate(app_conn, app_with_service):
-    keys, events = ApiKeyRepository(app_conn), EventRepository(app_conn)
-    dev = keys.verify(keys.create(app_with_service[0], "dev").plaintext)
-    prod = keys.verify(keys.create(app_with_service[0], "prod").plaintext)
-    assert events.insert(dev, event("evt-env"))[1] and events.insert(prod, event("evt-env"))[1]
+def test_same_event_id_in_other_environment_is_not_a_duplicate(repo, app_with_service):
+    assert repo.insert_or_get_event(event(*app_with_service, "evt-env", "dev"))[1]
+    assert repo.insert_or_get_event(event(*app_with_service, "evt-env", "prod"))[1]
 
 
-def test_events_are_scoped_to_their_application(owner, app_conn, app_with_service):
+def test_event_lists_filter_by_application(owner, repo, app_with_service):
     other_app = owner.execute("INSERT INTO applications (name) VALUES ('other') RETURNING id").fetchone()[0]
-    keys, events = ApiKeyRepository(app_conn), EventRepository(app_conn)
-    scope = keys.verify(keys.create(app_with_service[0], "stg").plaintext)
-    stored, _ = events.insert(scope, event("evt-scope"))
-    assert events.get(app_with_service[0], "stg", id=stored["id"]) is not None
-    assert events.get(other_app, "stg", id=stored["id"]) is None
-    assert events.list(other_app, "stg") == []
+    stored, _ = repo.insert_or_get_event(event(*app_with_service, "evt-scope", "stg"))
+    assert repo.get_event(stored.id) == stored
+    assert repo.list_events(application_id=other_app, environment="stg", service_id=None, action=None,
+                            outcome=None, limit=50, offset=0) == []
 
 
-def test_unknown_service_rejected(app_conn, app_with_service):
-    keys, events = ApiKeyRepository(app_conn), EventRepository(app_conn)
-    scope = keys.verify(keys.create(app_with_service[0], "dev").plaintext)
-    with pytest.raises(LookupError):
-        events.insert(scope, {**event("evt-x"), "source_id": "not-registered"})
+def test_service_lookup_is_scoped_to_the_application(owner, repo, app_with_service):
+    other_app = owner.execute("INSERT INTO applications (name) VALUES ('other2') RETURNING id").fetchone()[0]
+    assert repo.find_service_id(app_with_service[0], "auth-service") == app_with_service[1]
+    assert repo.find_service_id(app_with_service[0], "not-registered") is None
+    assert repo.find_service_id(other_app, "auth-service") is None
 
 
-def test_app_role_cannot_update_or_delete_events(app_conn, app_with_service):
-    keys, events = ApiKeyRepository(app_conn), EventRepository(app_conn)
-    scope = keys.verify(keys.create(app_with_service[0], "dev").plaintext)
-    events.insert(scope, event("evt-locked"))
+def test_app_role_cannot_update_or_delete_events(app_conn, repo, app_with_service):
+    repo.insert_or_get_event(event(*app_with_service, "evt-locked"))
     for sql in ("UPDATE audit_events SET action = 'x'", "DELETE FROM audit_events",
                 "TRUNCATE audit_events"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             app_conn.execute(sql)
 
 
-def test_even_owner_is_blocked_by_append_only_trigger(owner, app_conn, app_with_service):
-    keys, events = ApiKeyRepository(app_conn), EventRepository(app_conn)
-    scope = keys.verify(keys.create(app_with_service[0], "dev").plaintext)
-    events.insert(scope, event("evt-trigger"))
+def test_even_owner_is_blocked_by_append_only_trigger(owner, repo, app_with_service):
+    repo.insert_or_get_event(event(*app_with_service, "evt-trigger"))
     for sql in ("UPDATE audit_events SET action = 'x'", "DELETE FROM audit_events"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="append-only"):
             owner.execute(sql)
 
 
-def test_alert_upsert_updates_open_alert(app_conn, app_with_service):
+def test_alert_upsert_updates_open_alert(repo, app_with_service):
     app_id, service_id = app_with_service
-    alerts = AlertRepository(app_conn)
-    base = {"application_id": app_id, "environment": "dev", "service_id": service_id,
-            "rule_code": "repeated_login_failures", "actor_id": "user-123", "severity": "medium",
-            "title": "Repeated failed logins", "failure_count": 5,
-            "window_start": NOW - timedelta(minutes=5), "window_end": NOW,
-            "first_seen_at": NOW - timedelta(minutes=4), "last_seen_at": NOW}
-    first = alerts.upsert(base)
-    second = alerts.upsert({**base, "failure_count": 8, "severity": "high"})
-    assert first["id"] == second["id"] and second["failure_count"] == 8
-    assert alerts.get(app_id, "dev", first["id"])["severity"] == "high"
-    assert len(alerts.list(app_id, "dev")) == 1
+    base = AlertWrite(application_id=app_id, environment="dev", service_id=service_id,
+                      rule_code="repeated_login_failures", actor_id="user-123", severity="medium",
+                      title="Repeated failed logins", description="5 failed logins", failure_count=5,
+                      window_start=NOW - timedelta(minutes=5), window_end=NOW,
+                      first_seen_at=NOW - timedelta(minutes=4), last_seen_at=NOW)
+    first = repo.upsert_alert(base)
+    second = repo.upsert_alert(base.model_copy(update={"failure_count": 8, "severity": "high"}))
+    assert first.id == second.id and second.failure_count == 8
+    assert repo.get_alert(first.id).severity == "high"
+    assert len(repo.list_alerts(application_id=app_id, environment="dev", status=None,
+                                limit=50, offset=0)) == 1

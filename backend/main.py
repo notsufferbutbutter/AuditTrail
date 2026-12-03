@@ -4,7 +4,7 @@ from pathlib import Path
 from time import perf_counter
 
 import psycopg
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
@@ -14,7 +14,6 @@ from backend.audit.log_analytics import create_log_analytics_ingestor
 from backend.audit.admin_routes import router as admin_router
 from backend.audit.azure_monitor import router as azure_monitor_router
 from backend.audit.routes import router as audit_router
-from backend.auth.dependencies import current_user
 from backend.auth.entra import EntraTokens
 from backend.auth.routes import router as auth_router
 from backend.auth.sessions import Sessions
@@ -119,11 +118,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             content={"status": "ready" if healthy else "not_ready", "checks": checks})
 
     app.include_router(auth_router)
-
-    @app.get("/api/documents", dependencies=[Depends(current_user)])
-    def documents() -> list[dict]:
-        # Protected document interface. Reading real documents comes in a later task.
-        return []
 
     app.include_router(audit_router)
     app.include_router(admin_router)

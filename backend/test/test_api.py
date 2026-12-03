@@ -32,27 +32,25 @@ def test_health_check_is_public(client):
     assert client.get("/health").json() == {"status": "OK"}
 
 
-def test_documents_need_login(client):
-    assert client.get("/api/documents").status_code == 401
+def test_session_needs_login(client):
+    assert client.get("/api/auth/session").status_code == 401
 
 
-def test_login_then_documents_then_logout(client):
+def test_login_then_protected_request_then_logout(client):
     response = login(client)
     assert response.status_code == 200
     assert response.json() == {"email": EMAIL, "roles": ["Admin"]}
     assert client.get("/api/auth/session").json() == {"email": EMAIL, "roles": ["Admin"]}
-    assert client.get("/api/documents").status_code == 200
-    assert client.get("/api/documents").json() == []
 
     assert client.post("/api/auth/logout").status_code == 204
     assert client.get("/api/auth/session").status_code == 401
-    assert client.get("/api/documents").status_code == 401
+    assert client.get("/v1/events").status_code == 401
 
 
 def test_old_cookie_does_not_work_after_logout(client):
     cookie = login(client).cookies[COOKIE]
     client.post("/api/auth/logout")
-    assert client.get("/api/documents", headers={"cookie": f"{COOKIE}={cookie}"}).status_code == 401
+    assert client.get("/api/auth/session", headers={"cookie": f"{COOKIE}={cookie}"}).status_code == 401
 
 
 def test_cookie_is_http_only_and_secure(client):
@@ -65,17 +63,17 @@ def test_cookie_is_http_only_and_secure(client):
 def test_login_needs_a_token(client):
     assert client.post("/api/auth/login").status_code == 401
     assert client.post("/api/auth/login", headers={"Authorization": "Basic abc"}).status_code == 401
-    assert client.get("/api/documents").status_code == 401
+    assert client.get("/api/auth/session").status_code == 401
 
 
 def test_invalid_cookie_is_rejected(client):
-    assert client.get("/api/documents", headers={"cookie": f"{COOKIE}=forged"}).status_code == 401
+    assert client.get("/api/auth/session", headers={"cookie": f"{COOKIE}=forged"}).status_code == 401
 
 
 def test_expired_session_is_rejected(client):
     client.app.state.sessions.lifetime_seconds = -1
     login(client)
-    assert client.get("/api/documents").status_code == 401
+    assert client.get("/api/auth/session").status_code == 401
 
 
 def test_post_from_other_origin_is_rejected(client):
@@ -93,7 +91,7 @@ def test_public_config_for_the_browser(client):
 
 
 def test_api_responses_are_not_cached(client):
-    assert client.get("/api/documents").headers["cache-control"] == "no-store"
+    assert client.get("/api/auth/session").headers["cache-control"] == "no-store"
 
 
 def test_token_is_validated_on_every_request_not_only_at_login(client):

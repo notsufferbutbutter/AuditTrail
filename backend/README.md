@@ -20,8 +20,7 @@ backend/
 └── test/                   # Backend API, auth, config, and analysis tests
 ```
 
-`/api/documents` in `main.py` is a protected placeholder from the earlier project
-stage. The AuditTrail event API is under `/v1`.
+The AuditTrail event API is under `/v1`, the login under `/api/auth`.
 
 ## How a dashboard login works
 
