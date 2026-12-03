@@ -1,35 +1,37 @@
 # Architecture
 
-## What is implemented (Aufgabe 2)
+## What is implemented (up to Aufgabe 4)
 
-Only the building blocks needed for login, logout and one protected document
-endpoint are built. They are mapped to the building-block view (level 2):
+| Building block | Implementation |
+| --- | --- |
+| AuditTrail Dashboard | Angular app in `frontend/`: events, alerts, detail view, resolve, Azure Monitor alerts, admin tools (upload, API keys) |
+| IdentityService | Microsoft Entra ID (MSAL popup login in `frontend/src/app/auth.service.ts`), app role `Admin` |
+| AuthenticationGuard / AuthorizationService | `current_user` and `require_admin` in `backend/auth/dependencies.py`, token check in `backend/auth/entra.py` |
+| ApiKeyGuard | `require_source_key` in `backend/audit/dependencies.py`, hashed keys in `backend/repositories.py` |
+| IngestController / AuditService | `backend/audit/routes.py`, `backend/audit/pipeline.py` |
+| AlertService / Analysis | Rules in `backend/audit/analysis.py` (repeated failures, account takeover) |
+| AuditStorageService | Azure Database for PostgreSQL, `backend/audit/postgres.py`, append-only trigger + least-privilege role |
+| Cloud analysis | Azure Log Analytics + Azure Monitor KQL rules; results come back via webhook (`backend/audit/azure_monitor.py`) |
+| Cloud Logging / Monitoring | Container App logs in Log Analytics, `/health/ready`, alert rules, action group, budget (`infra/`) |
 
-| Building block | Status | Implementation |
-| --- | --- | --- |
-| AuditTrail Dashboard | done (minimal) | Angular app in `frontend/`: login button, logout button, button to call the document endpoint |
-| IdentityService | done | Microsoft Entra ID (MSAL popup login in `frontend/src/app/auth.service.ts`) |
-| AuthenticationGuard | done | `current_user` dependency in `backend/main.py` + token check in `backend/entra.py` |
-| AuditController (document interface) | placeholder | `GET /api/documents`, protected, returns `[]` |
-| Cloud Logging | basic | Request/error logs in the Azure App Service log stream |
-| AuthorizationService, ApiKeyGuard, IngestController, AuditService, AuditStorageService, AlertController, AlertService, Cloud Scheduler, Analysis Worker, Cloud Storage, PostgreSQL | not yet | Later tasks |
-
-**Deviation from the diagram:** the diagram shows NestJS and Google Cloud Identity
-Platform. The running application uses FastAPI (Python), Microsoft Entra ID as
-identity provider and Azure App Service as cloud. The roles of the blocks stay the
-same: an identity service issues the login, a guard protects the API.
+**Deviation from the diagram:** the diagram shows NestJS and Google Cloud services. The running
+application uses FastAPI (Python), Microsoft Entra ID and Azure Container Apps. The roles of the
+blocks stay the same; the port to Google Cloud follows in Aufgabe 5.
 
 ## Overview
 
 ```mermaid
 flowchart LR
-    User["Dashboard user"] --> Frontend["Angular frontend"]
-    Frontend -->|"1. popup login"| Entra["Microsoft Entra ID"]
-    Frontend -->|"2. POST /api/auth/login (Microsoft token)"| Backend
-    Frontend -->|"3. GET /api/documents (session cookie)"| Backend
-    Backend["FastAPI backend (Azure App Service)"] -->|"validates token signature"| Entra
-    Backend --> Logs["Log stream / Health check"]
-    GitHub["GitHub Actions"] -->|"test + deploy"| Backend
+    Customer["Customer application"] -->|"POST /v1/ingest (API key)"| Backend
+    Admin["Admin (browser)"] --> Frontend["Angular dashboard"]
+    Frontend -->|"popup login"| Entra["Microsoft Entra ID"]
+    Frontend -->|"/api/auth, /v1 (session cookie)"| Backend
+    Backend["FastAPI (Azure Container Apps)"] -->|"managed identity"| DB[("PostgreSQL")]
+    Backend -->|"Logs Ingestion API"| LA["Log Analytics"]
+    LA --> Monitor["Azure Monitor alert rules"]
+    Monitor -->|"webhook"| Backend
+    Monitor -->|"e-mail"| Team["Operations team"]
+    GitHub["GitHub Actions"] -->|"test, build, deploy"| Backend
 ```
 
 FastAPI serves the built Angular files and the API from the same address, so the
@@ -42,17 +44,12 @@ browser needs no CORS configuration. In development, Angular's proxy forwards
    receives an access token for our API (scope `access_as_user`).
 2. `POST /api/auth/login` checks the token: Microsoft's signature, issuer, audience,
    tenant, expiry, our frontend client and the scope. If valid, the server creates a
-   random session ID and stores it in memory (`backend/auth.py`).
+   random session ID and stores it in memory (`backend/auth/sessions.py`).
 3. The ID is sent as cookie `audittrail_session` (HttpOnly, SameSite=Lax, Secure on HTTPS).
    The Microsoft token is dropped by the browser; nothing is kept in local storage.
-4. Every protected endpoint uses the `current_user` dependency: no valid session → **401**.
+4. Every protected endpoint uses the `current_user` dependency: no valid session → **401**;
+   audit data additionally needs the app role `Admin` (`require_admin`) → otherwise **403**.
 5. `POST /api/auth/logout` deletes the session on the server. The old cookie is useless afterwards.
-
-## Document interface
-
-`GET /api/documents` is the first document interface. It returns 401 without login
-and `200 []` with login. Reading, saving, searching and deleting real documents
-(Google Cloud Storage / PostgreSQL in the building-block view) come later.
 
 ## Security decisions
 
@@ -65,8 +62,8 @@ and `200 []` with login. Reading, saving, searching and deleting real documents
 | Script reads the session | HttpOnly cookie, no token in browser storage |
 | Secrets in Git | None needed: Entra IDs are public, no client secret; `.env` is git-ignored; deployment uses GitHub → Azure OIDC |
 
-Open points for later: roles per user (AuthorizationService), a shared session store
-before running more than one instance, and least-privilege access for the team in Azure.
+Open points: separate customers from each other (tenant isolation for admins), a shared
+session store before running more than one instance, and a hash chain for tamper evidence.
 
 ## Quality and operations
 

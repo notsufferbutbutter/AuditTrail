@@ -6,7 +6,10 @@ __pycache__
 .pytest_cache
 .env
 .env.*
-test_*.py
+backend/test/
+demo/
+docs/
+infra/
 **/node_modules
 **/dist
 **/.angular

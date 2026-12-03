@@ -4,10 +4,12 @@
 
 | Datei | Inhalt |
 |---|---|
-| `backend/migrations/001_initial_schema.sql` | Tabellen `applications`, `services`, `api_keys`, `audit_events`, `alerts`, `analysis_state`, Indizes, Append-only-Trigger, Rolle `audittrail_app` |
+| `backend/migrations/001_initial_schema.sql` | Tabellen `applications`, `services`, `api_keys`, `audit_events`, `alerts`, `analysis_state` (seit 005 entfernt), Indizes, Append-only-Trigger, Rolle `audittrail_app` |
 | `backend/migrate.py` | Führt Migrationen versioniert und genau einmal aus (`schema_migrations`, Advisory Lock) |
 | `backend/db.py` | Verbindung: lokal per `DATABASE_URL`, in Azure per Managed Identity (kein Passwort), TLS-Pflicht für entfernte Server |
-| `backend/repositories.py` | API-Key prüfen/anlegen/widerrufen, Events einfügen/lesen/listen, Alerts upsert/lesen/listen |
+| `backend/repositories.py` | API-Keys anlegen und prüfen (nur Hash gespeichert) |
+| `backend/audit/postgres.py` | Events, Alerts, Applications, API-Key-Widerruf und Azure-Monitor-Alerts lesen/schreiben |
+| `backend/migrations/004_cloud_alerts.sql`, `005_drop_unused_analysis_state.sql` | Tabelle für Azure-Monitor-Alerts; ungenutzte Tabelle `analysis_state` entfernt |
 | `backend/test/test_database.py` | Tests gegen echtes PostgreSQL |
 
 ## Sicherheitsmaßnahmen (was tatsächlich gilt)
