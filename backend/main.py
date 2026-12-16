@@ -32,9 +32,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.entra = EntraTokens(app.state.settings)
         app.state.log_analytics_ingestor = create_log_analytics_ingestor(app.state.settings)
         if app.state.log_analytics_ingestor is None:
-            logger.warning("Log Analytics not configured; event ingestion will return 503")
+            logger.warning("Log sink not configured; event ingestion will return 503")
         else:
-            logger.info("Azure Monitor Logs Ingestion configured")
+            logger.info("Log sink configured: %s", app.state.settings.effective_log_sink)
         # Only the real server (settings read from the environment) connects automatically;
         # tests pass explicit Settings and choose their own repository.
         if settings is None and is_configured():

@@ -1,4 +1,12 @@
-"""Send the minimum fields needed for cloud-side audit analysis to Azure Monitor."""
+"""Send the minimum fields needed for cloud-side audit analysis to the cloud's log service.
+
+Azure: Logs Ingestion API -> Data Collection Rule -> custom table AuditTrail_CL.
+Google Cloud: one JSON line on stdout; Cloud Run forwards it to Cloud Logging, where
+log-based metrics and alert policies analyse it. Same record, same fields in both clouds.
+"""
+
+import json
+import sys
 
 from datetime import datetime, timezone
 from typing import Protocol
@@ -75,7 +83,33 @@ class AzureMonitorLogAnalyticsIngestor:
         self._credential.close()
 
 
+class StdoutLogSink:
+    """Google Cloud: write the record as one structured JSON log line.
+
+    Cloud Logging turns it into jsonPayload.audittrail_event.<field>; no SDK, no extra
+    IAM role and no endpoint are needed, the platform collects stdout itself.
+    """
+
+    def __init__(self, stream=None):
+        self._stream = stream or sys.stdout
+
+    def send_event(self, event: EventRecord) -> None:
+        line = {"severity": "INFO", "message": "audittrail_event",
+                "audittrail_event": to_log_record(event)}
+        try:
+            self._stream.write(json.dumps(line) + "\n")
+            self._stream.flush()
+        except OSError as exc:
+            raise LogAnalyticsDeliveryError("Could not write the audit record to stdout") from exc
+
+    def close(self) -> None:
+        pass
+
+
 def create_log_analytics_ingestor(settings: Settings) -> LogAnalyticsIngestor | None:
-    if not settings.log_analytics_configured:
-        return None
-    return AzureMonitorLogAnalyticsIngestor(settings)
+    sink = settings.effective_log_sink
+    if sink == "stdout":
+        return StdoutLogSink()
+    if sink == "azure":
+        return AzureMonitorLogAnalyticsIngestor(settings)
+    return None

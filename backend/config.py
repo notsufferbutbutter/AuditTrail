@@ -17,8 +17,14 @@ class Settings:
     log_analytics_endpoint: str | None = None
     log_analytics_dcr_id: str | None = None
     log_analytics_stream_name: str = "Custom-AuditTrail_CL"
-    # Shared secret for the Azure Monitor webhook (Container App secret). None = webhook off.
+    # Shared secret for the monitoring webhook (Azure Monitor or Google Cloud Monitoring).
+    # Lives in a Container App secret / Secret Manager. None = webhook off.
     monitor_webhook_token: str | None = None
+    # Where the minimal audit record for cloud-side analysis goes:
+    # "azure" = Azure Monitor Logs Ingestion API (needs endpoint + DCR),
+    # "stdout" = one JSON line per event; Cloud Run forwards it to Cloud Logging.
+    # None = derived: "azure" when the Log Analytics endpoint is set.
+    log_sink: str | None = None
 
     def __post_init__(self):
         parts = urlsplit(self.origin)
@@ -29,7 +35,11 @@ class Settings:
                 "Set both LOG_ANALYTICS_ENDPOINT and LOG_ANALYTICS_DCR_ID to enable Log Analytics"
             )
         if self.monitor_webhook_token is not None and len(self.monitor_webhook_token) < 32:
-            raise ValueError("AZURE_MONITOR_WEBHOOK_TOKEN must be at least 32 characters long")
+            raise ValueError("MONITOR_WEBHOOK_TOKEN must be at least 32 characters long")
+        if self.log_sink not in (None, "azure", "stdout"):
+            raise ValueError("LOG_SINK must be 'azure' or 'stdout'")
+        if self.log_sink == "azure" and not self.log_analytics_configured:
+            raise ValueError("LOG_SINK=azure needs LOG_ANALYTICS_ENDPOINT and LOG_ANALYTICS_DCR_ID")
         if self.log_analytics_endpoint:
             endpoint = urlsplit(self.log_analytics_endpoint)
             if endpoint.scheme != "https" or not endpoint.netloc:
@@ -38,6 +48,12 @@ class Settings:
     @property
     def log_analytics_configured(self) -> bool:
         return bool(self.log_analytics_endpoint and self.log_analytics_dcr_id)
+
+    @property
+    def effective_log_sink(self) -> str | None:
+        if self.log_sink:
+            return self.log_sink
+        return "azure" if self.log_analytics_configured else None
 
     @property
     def api_scope(self) -> str:
@@ -63,5 +79,8 @@ class Settings:
                 "LOG_ANALYTICS_STREAM_NAME",
                 "Custom-AuditTrail_CL",
             ),
-            monitor_webhook_token=os.getenv("AZURE_MONITOR_WEBHOOK_TOKEN") or None,
+            # MONITOR_WEBHOOK_TOKEN is the cloud-neutral name; the Azure name still works.
+            monitor_webhook_token=(os.getenv("MONITOR_WEBHOOK_TOKEN")
+                                   or os.getenv("AZURE_MONITOR_WEBHOOK_TOKEN") or None),
+            log_sink=os.getenv("LOG_SINK") or None,
         )
