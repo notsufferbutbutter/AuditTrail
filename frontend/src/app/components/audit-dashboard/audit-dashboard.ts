@@ -94,7 +94,7 @@ export class AuditDashboard implements OnInit {
       const [events, alerts, cloudAlerts] = await Promise.all([
         firstValueFrom(this.http.get<AuditEvent[]>('/v1/events', { params: { limit: 50 } })),
         firstValueFrom(this.http.get<AuditAlert[]>('/v1/alerts', { params: { limit: 50 } })),
-        // Optional: the dashboard still works if the Azure Monitor alerts cannot be loaded.
+        // Optional: the dashboard still works if the cloud monitoring alerts cannot be loaded.
         firstValueFrom(this.http.get<CloudAlert[]>('/v1/cloud-alerts', { params: { limit: 20 } }))
           .catch(() => null),
       ]);
