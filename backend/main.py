@@ -15,6 +15,7 @@ from backend.audit.admin_routes import router as admin_router
 from backend.audit.azure_monitor import router as azure_monitor_router
 from backend.audit.routes import router as audit_router
 from backend.auth.entra import EntraTokens
+from backend.auth.google import GoogleIdentityTokens
 from backend.auth.routes import router as auth_router
 from backend.auth.sessions import Sessions
 from backend.config import Settings
@@ -29,12 +30,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         app.state.settings = settings or Settings.from_env()
         app.state.sessions = Sessions(app.state.settings.session_seconds)
-        app.state.entra = EntraTokens(app.state.settings)
+        # Login provider is configuration: Entra ID (Azure) or Identity Platform (Google Cloud).
+        app.state.identity_provider = (
+            GoogleIdentityTokens(app.state.settings)
+            if app.state.settings.auth_provider == "google"
+            else EntraTokens(app.state.settings)
+        )
         app.state.log_analytics_ingestor = create_log_analytics_ingestor(app.state.settings)
         if app.state.log_analytics_ingestor is None:
-            logger.warning("Log Analytics not configured; event ingestion will return 503")
+            logger.warning("Log sink not configured; event ingestion will return 503")
         else:
-            logger.info("Azure Monitor Logs Ingestion configured")
+            logger.info("Log sink configured: %s", app.state.settings.effective_log_sink)
         # Only the real server (settings read from the environment) connects automatically;
         # tests pass explicit Settings and choose their own repository.
         if settings is None and is_configured():

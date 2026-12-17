@@ -206,7 +206,7 @@ class FailsOnceLogAnalyticsIngestor:
 def client():
     app = create_app(Settings(origin=ORIGIN))
     with TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN}) as test_client:
-        test_client.app.state.entra.identity = lambda *_: ADMIN
+        test_client.app.state.identity_provider.identity = lambda *_: ADMIN
         test_client.app.state.audit_repository = FakeAuditRepository()
         test_client.app.state.log_analytics_ingestor = FakeLogAnalyticsIngestor()
         yield test_client
@@ -442,7 +442,7 @@ def test_sensitive_audit_api_responses_are_not_cached(client: TestClient):
 def test_dashboard_auth_precedes_storage_and_missing_storage_is_explicit():
     app = create_app(Settings(origin=ORIGIN))
     with TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN}) as client:
-        client.app.state.entra.identity = lambda *_: ADMIN
+        client.app.state.identity_provider.identity = lambda *_: ADMIN
         assert client.get("/v1/events").status_code == 401
         login(client)
         assert client.get("/v1/events").status_code == 503
@@ -458,7 +458,7 @@ def test_ingestion_is_rejected_if_log_analytics_is_not_configured():
 
 
 def test_user_without_admin_role_cannot_read_events(client: TestClient):
-    client.app.state.entra.identity = lambda *_: Identity("other@example.com", frozenset())
+    client.app.state.identity_provider.identity = lambda *_: Identity("other@example.com", frozenset())
     login(client)
     assert client.get("/v1/events").status_code == 403
 

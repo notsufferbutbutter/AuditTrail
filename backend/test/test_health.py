@@ -28,7 +28,7 @@ def make_client(repository, log_analytics=True):
     app = create_app(Settings(origin=ORIGIN))
     client = TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN})
     client.__enter__()
-    client.app.state.entra.identity = lambda *_: ADMIN
+    client.app.state.identity_provider.identity = lambda *_: ADMIN
     client.app.state.audit_repository = repository
     client.app.state.log_analytics_ingestor = FakeLogAnalyticsIngestor() if log_analytics else None
     return client

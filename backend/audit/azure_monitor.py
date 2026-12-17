@@ -1,4 +1,8 @@
-"""Webhook for Azure Monitor: results of the KQL alert rules flow back into AuditTrail.
+"""Webhooks for Azure Monitor and Google Cloud Monitoring: alerts flow back into AuditTrail.
+
+Azure: action group -> POST /v1/integrations/azure-monitor (Common Alert Schema).
+Google Cloud: notification channel -> POST /v1/integrations/gcp-monitoring (incident JSON).
+Both are stored in cloud_alerts and shown in the dashboard; both use the same token check.
 
 Azure Monitor (scheduled query rules on AuditTrail_CL and the container logs) analyses
 the data; its action group calls this endpoint with the Common Alert Schema. We store
@@ -13,7 +17,7 @@ configured token the endpoint is switched off (404).
 import hmac
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
@@ -80,12 +84,53 @@ def parse_common_alert(payload: dict) -> CloudAlertWrite:
         raise InvalidAlert("missing or invalid essentials") from exc
 
 
+GCP_SEVERITIES = {"critical": "critical", "error": "high", "warning": "medium"}
+
+
+def _epoch(value) -> datetime | None:
+    if value in (None, "", 0):
+        return None
+    return datetime.fromtimestamp(int(value), tz=timezone.utc)
+
+
+def parse_gcp_incident(payload: dict) -> CloudAlertWrite:
+    """Turn a Google Cloud Monitoring webhook (incident, schema version 1.2) into a cloud alert."""
+    incident = payload.get("incident") if isinstance(payload, dict) else None
+    if not isinstance(incident, dict):
+        raise InvalidAlert("missing incident")
+    labels: dict[str, str] = {}
+    for part in ("metric", "resource"):
+        found = (incident.get(part) or {}).get("labels") or {}
+        if isinstance(found, dict):
+            labels.update({str(k)[:100]: str(v)[:200] for k, v in found.items()})
+    state = str(incident.get("state", "")).lower()
+    link = incident.get("url")
+    try:
+        return CloudAlertWrite(
+            azure_alert_id="gcp:" + str(incident["incident_id"]),
+            rule_name=incident.get("policy_name") or incident.get("condition_name") or "gcp-alert",
+            severity=GCP_SEVERITIES.get(str(incident.get("severity", "")).lower(), "medium"),
+            monitor_condition="Resolved" if state == "closed" else "Fired",
+            description=(incident.get("summary") or None),
+            application_id=labels.get("ApplicationId"),
+            environment=labels.get("Environment"),
+            service_id=labels.get("ServiceId"),
+            actor_id=labels.get("ActorId"),
+            dimensions=labels,
+            fired_at=_epoch(incident.get("started_at")) or datetime.now(timezone.utc),
+            resolved_at=_epoch(incident.get("ended_at")) if state == "closed" else None,
+            results_link=link if isinstance(link, str) and link.startswith("https://") else None,
+        )
+    except (KeyError, TypeError, ValueError, ValidationError) as exc:
+        raise InvalidAlert("missing or invalid incident fields") from exc
+
+
 def _check_token(request: Request, token: str | None) -> None:
     expected = request.app.state.settings.monitor_webhook_token
     if not expected:
         raise HTTPException(status_code=404, detail="Not Found")
     if not token or not hmac.compare_digest(token.encode(), expected.encode()):
-        logger.warning("Azure Monitor webhook rejected: invalid token")
+        logger.warning("Monitoring webhook rejected: invalid token")
         raise HTTPException(status_code=401, detail="Invalid webhook token")
 
 
@@ -106,6 +151,27 @@ async def azure_monitor_webhook(
 
     stored = await run_in_threadpool(repository.upsert_cloud_alert, alert)
     logger.info("Azure Monitor alert %s %s (severity %s)", alert.rule_name, alert.monitor_condition,
+                alert.severity)
+    return stored
+
+
+@router.post("/integrations/gcp-monitoring", response_model=CloudAlertRecord)
+async def gcp_monitoring_webhook(
+    request: Request,
+    token: str | None = Query(default=None, max_length=200),
+    repository: AuditRepository = Depends(get_repository),
+) -> CloudAlertRecord:
+    _check_token(request, token)
+    body = await request.body()
+    if len(body) > MAX_WEBHOOK_BYTES:
+        raise HTTPException(status_code=413, detail="Alert payload is too large")
+    try:
+        alert = parse_gcp_incident(json.loads(body))
+    except (json.JSONDecodeError, InvalidAlert, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail="Not a valid Cloud Monitoring incident") from exc
+
+    stored = await run_in_threadpool(repository.upsert_cloud_alert, alert)
+    logger.info("Cloud Monitoring alert %s %s (severity %s)", alert.rule_name, alert.monitor_condition,
                 alert.severity)
     return stored
 

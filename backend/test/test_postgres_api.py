@@ -31,7 +31,7 @@ def setup(database):  # noqa: F811
         key = ApiKeyRepository(conn).create(app_id, "dev").plaintext
     app = create_app(Settings(origin=ORIGIN))
     with TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN}) as client:
-        client.app.state.entra.identity = lambda *_: Identity("person@example.com", frozenset({"Admin"}))
+        client.app.state.identity_provider.identity = lambda *_: Identity("person@example.com", frozenset({"Admin"}))
         client.app.state.audit_repository = PostgresAuditRepository(lambda: psycopg.connect(app_info))
         client.app.state.log_analytics_ingestor = FakeLogAnalyticsIngestor()
         yield client, key, app_id

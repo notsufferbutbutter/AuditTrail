@@ -72,7 +72,7 @@ def common_alert(condition="Fired", alert_id="/subscriptions/x/alerts/1", **esse
 def client():
     app = create_app(Settings(origin=ORIGIN, monitor_webhook_token=TOKEN))
     with TestClient(app, base_url=ORIGIN) as test_client:
-        test_client.app.state.entra.identity = lambda *_: ADMIN
+        test_client.app.state.identity_provider.identity = lambda *_: ADMIN
         test_client.app.state.audit_repository = FakeCloudAlertRepository()
         test_client.app.state.log_analytics_ingestor = FakeLogAnalyticsIngestor()
         yield test_client

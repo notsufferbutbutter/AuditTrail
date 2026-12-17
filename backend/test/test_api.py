@@ -20,7 +20,7 @@ def client():
     app = create_app(Settings(origin=ORIGIN))
     with TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN}) as client:
         # Token checking has its own tests in test_entra.py, so accept every token here.
-        client.app.state.entra.identity = lambda *_: ADMIN
+        client.app.state.identity_provider.identity = lambda *_: ADMIN
         yield client
 
 
@@ -101,13 +101,13 @@ def test_token_is_validated_on_every_request_not_only_at_login(client):
     def reject(*_):
         raise HTTPException(status_code=401, detail="Invalid token")
 
-    client.app.state.entra.identity = reject  # the stored token is no longer valid
+    client.app.state.identity_provider.identity = reject  # the stored token is no longer valid
     assert client.get("/api/auth/session").status_code == 401
     assert client.get("/v1/events").status_code == 401
 
 
 def test_user_without_admin_role_is_forbidden(client):
-    client.app.state.entra.identity = lambda *_: Identity("other@example.com", frozenset())
+    client.app.state.identity_provider.identity = lambda *_: Identity("other@example.com", frozenset())
     login(client)
     assert client.get("/api/auth/session").status_code == 200
     assert client.get("/v1/events").status_code == 403

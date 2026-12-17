@@ -19,7 +19,7 @@
       </button>
     </header>
   } @else {
-    <app-login [busy]="busy()" (signIn)="login()" />
+    <app-login [busy]="busy()" [provider]="auth.providerLabel()" (signIn)="login()" />
   }
 
   @if (auth.user()) {

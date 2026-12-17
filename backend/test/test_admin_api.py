@@ -59,7 +59,7 @@ class FakeAdminRepository(FakeAuditRepository):
 def client():
     app = create_app(Settings(origin=ORIGIN))
     with TestClient(app, base_url=ORIGIN, headers={"origin": ORIGIN}) as test_client:
-        test_client.app.state.entra.identity = lambda *_: ADMIN
+        test_client.app.state.identity_provider.identity = lambda *_: ADMIN
         test_client.app.state.audit_repository = FakeAdminRepository()
         test_client.app.state.log_analytics_ingestor = FakeLogAnalyticsIngestor()
         login(test_client)
@@ -136,10 +136,10 @@ def test_upload_limits_and_unknown_application(client):
 
 
 def test_admin_routes_require_admin_role_and_same_origin(client):
-    client.app.state.entra.identity = lambda *_: Identity(EMAIL, frozenset())
+    client.app.state.identity_provider.identity = lambda *_: Identity(EMAIL, frozenset())
     assert upload(client, jsonl(event_payload("a"))).status_code == 403
     assert client.get("/v1/api-keys").status_code == 403
-    client.app.state.entra.identity = lambda *_: ADMIN
+    client.app.state.identity_provider.identity = lambda *_: ADMIN
     assert upload(client, jsonl(event_payload("a")), headers={"origin": "https://evil.example"}).status_code == 403
     assert client.post("/v1/api-keys/at_demo/revoke", headers={"origin": "https://evil.example"}).status_code == 403
 
