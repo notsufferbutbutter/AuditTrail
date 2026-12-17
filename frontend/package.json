@@ -25,6 +25,7 @@
     "clsx": "^2.1.1",
     "embla-carousel": ">=8.0.0 <9.0.0",
     "embla-carousel-angular": "^21.0.0",
+    "firebase": "^11.10.0",
     "ngx-scrollbar": "^19.1.5",
     "rxjs": "~7.8.2",
     "tailwind-merge": "^3.5.0",

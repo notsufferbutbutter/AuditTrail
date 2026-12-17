@@ -10,5 +10,6 @@ import { HlmCard } from '@spartan-ng/helm/card';
 })
 export class Login {
   readonly busy = input(false);
+  readonly provider = input('Microsoft');
   readonly signIn = output<void>();
 }

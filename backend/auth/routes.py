@@ -10,9 +10,17 @@ router = APIRouter(prefix="/api/auth", tags=["authentication"])
 
 @router.get("/config")
 def auth_config(request: Request):
-    """Public settings the browser needs to start the Microsoft login."""
+    """Public settings the browser needs to start the login (no secrets)."""
     config = request.app.state.settings
+    if config.auth_provider == "google":
+        return {
+            "provider": "google",
+            "apiKey": config.google_api_key,
+            "authDomain": config.google_auth_domain or f"{config.google_project_id}.firebaseapp.com",
+            "projectId": config.google_project_id,
+        }
     return {
+        "provider": "entra",
         "clientId": config.frontend_client_id,
         "authority": f"https://login.microsoftonline.com/{config.tenant_id}",
         "scope": config.api_scope,
@@ -22,15 +30,15 @@ def auth_config(request: Request):
 
 @router.post("/login", response_model=User, dependencies=[Depends(same_origin)])
 def login(request: Request, response: Response) -> User:
-    """Exchange a Microsoft access token for our own session cookie."""
+    """Exchange a Microsoft access token or Google ID token for our own session cookie."""
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(
             status_code=401,
-            detail="Microsoft access token required",
+            detail="Sign-in token required",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    identity = request.app.state.entra.identity(token)
+    identity = request.app.state.identity_provider.identity(token)
     config = request.app.state.settings
     session_token = request.app.state.sessions.create(token)
     response.set_cookie(

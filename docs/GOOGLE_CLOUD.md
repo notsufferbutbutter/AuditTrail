@@ -10,6 +10,7 @@ Umgebungsvariablen:
 | `PGUSER` | `audittrail-api-mi` | `audittrail-api@<projekt>.iam` |
 | `LOG_SINK` | `azure` (oder leer + `LOG_ANALYTICS_*`) | `stdout` |
 | `MONITOR_WEBHOOK_TOKEN` | Container-App-Secret | Secret Manager |
+| `AUTH_PROVIDER` | `entra` (Standard) | `google` + `GOOGLE_PROJECT_ID`, `GOOGLE_API_KEY` |
 | Webhook-Pfad | `/v1/integrations/azure-monitor` | `/v1/integrations/gcp-monitoring` |
 
 Alle Befehle unten laufen in der **Cloud Shell** (Bash, oben rechts in der Console).
@@ -85,8 +86,34 @@ echo $URL
 `--allow-unauthenticated` heißt nur: Cloud Run lässt Anfragen durch. Die App prüft selbst
 API-Key (Einlieferung) und Entra-Login (Dashboard).
 
-**Danach in Azure (Entra ID → App-Registrierungen → Frontend-App → Authentifizierung):**
-`$URL` als Redirect-URI (Single-Page-Anwendung) eintragen. Der Login bleibt Entra ID.
+## 6a. Login über Google Identity Platform
+
+Der Login zieht mit nach Google, damit Azure später komplett aufgeräumt werden kann.
+In der Console:
+
+1. **Identity Platform** öffnen → **Aktivieren**.
+2. **Anbieter hinzufügen** → **Google** → aktivieren, Support-E-Mail wählen → Speichern.
+3. **Einstellungen → Sicherheit → Autorisierte Domains:** den Host aus `$URL` eintragen
+   (ohne `https://`, z. B. `audittrail-api-xxxx.europe-west3.run.app`).
+4. Rechts **Details zur Anwendungseinrichtung**: `apiKey` und `authDomain` ablesen.
+   Der API-Key ist öffentlich (steht im Browser), wird aber eingeschränkt:
+   **APIs & Dienste → Anmeldedaten →** den Key öffnen → Website-Einschränkung
+   `https://<run-host>/*` und `https://$PROJECT.firebaseapp.com/*`, API-Einschränkung
+   *Identity Toolkit API* und *Token Service API*.
+
+```bash
+gcloud run services update audittrail-api --region=$REGION \
+  --update-env-vars=AUTH_PROVIDER=google,GOOGLE_PROJECT_ID=$PROJECT,GOOGLE_API_KEY=<apiKey>
+```
+
+Admin-Rolle vergeben (nach dem ersten Login der Person, in der Cloud Shell im Repo-Ordner):
+
+```bash
+python -m backend.admin grant-admin --email person@gmail.com
+```
+
+Die Person meldet sich danach ab und wieder an. Ohne diese Rolle kann man sich zwar
+anmelden, sieht aber keine Audit-Daten (403), wie bei Entra ohne App-Rolle.
 
 ## 7. GitHub → Google ohne Schlüssel (Workload Identity Federation)
 

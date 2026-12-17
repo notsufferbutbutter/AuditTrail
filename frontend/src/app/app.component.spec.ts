@@ -5,9 +5,10 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AppComponent } from './app.component';
 import { AuthService, User } from './auth.service';
 
-// The real AuthService opens a Microsoft popup, so the tests use a simple stand-in.
+// The real AuthService opens a Microsoft or Google popup, so the tests use a simple stand-in.
 class FakeAuthService {
   readonly user = signal<User | null>(null);
+  readonly providerLabel = signal('Microsoft');
   signedInUser: User | null = null; // what the server's session check "returns"
   restore = async () => {
     this.user.set(this.signedInUser);
