@@ -52,31 +52,13 @@ gcloud sql databases create audittrail --instance=audittrail-db
 gcloud sql users create audittrail-api@$PROJECT.iam --instance=audittrail-db --type=cloud_iam_service_account
 ```
 
-## 4. Migrationen ausführen (einmalig, als postgres)
-
-```bash
-# starkes Einmal-Passwort, nirgends speichern
-PGADMINPW=$(openssl rand -base64 24)
-gcloud sql users set-password postgres --instance=audittrail-db --password="$PGADMINPW"
-cloud-sql-proxy $PROJECT:$REGION:audittrail-db --port 5432 &
-# im Repo-Ordner (hochladen oder git clone):
-pip install -r requirements.txt
-DATABASE_URL="postgresql://postgres:$PGADMINPW@127.0.0.1:5432/audittrail" python -m backend.migrate
-psql "postgresql://postgres:$PGADMINPW@127.0.0.1:5432/audittrail" \
-  -c "GRANT audittrail_app TO \"audittrail-api@$PROJECT.iam\";"
-```
-
-Danach muss die App sich nur noch als Service Account anmelden; das postgres-Passwort
-wird nicht mehr gebraucht.
-
-## 5. Image bauen
+## 4. Artifact Registry (Speicher für das Image)
 
 ```bash
 gcloud artifacts repositories create audittrail --repository-format=docker --location=$REGION
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT/audittrail/audittrail:v1 .
 ```
 
-## 6. Webhook-Token in Secret Manager
+## 5. Webhook-Token in Secret Manager
 
 ```bash
 openssl rand -hex 32 | tr -d '\n' | gcloud secrets create monitor-webhook-token --data-file=-
@@ -84,17 +66,20 @@ gcloud secrets add-iam-policy-binding monitor-webhook-token --member=serviceAcco
   --role=roles/secretmanager.secretAccessor
 ```
 
-## 7. Deploy auf Cloud Run
+## 6. Cloud-Run-Dienst einmalig anlegen (mit Platzhalter-Image)
+
+Konfiguration (Service Account, Datenbank, Variablen, Secret) wird einmal festgelegt.
+Danach tauscht die Pipeline bei jedem Push nur noch das Image aus, wie in Azure.
 
 ```bash
-gcloud run deploy audittrail-api --image=$REGION-docker.pkg.dev/$PROJECT/audittrail/audittrail:v1 \
+gcloud run deploy audittrail-api --image=us-docker.pkg.dev/cloudrun/container/hello \
   --region=$REGION --service-account=$SA --allow-unauthenticated \
   --add-cloudsql-instances=$PROJECT:$REGION:audittrail-db \
   --set-env-vars=DB_AUTH=gcp-iam,PGHOST=/cloudsql/$PROJECT:$REGION:audittrail-db,PGDATABASE=audittrail,PGUSER=audittrail-api@$PROJECT.iam,LOG_SINK=stdout,APP_ORIGIN=https://placeholder.example \
   --set-secrets=MONITOR_WEBHOOK_TOKEN=monitor-webhook-token:latest
 URL=$(gcloud run services describe audittrail-api --region=$REGION --format='value(status.url)')
 gcloud run services update audittrail-api --region=$REGION --update-env-vars=APP_ORIGIN=$URL
-curl -s $URL/health/ready
+echo $URL
 ```
 
 `--allow-unauthenticated` heißt nur: Cloud Run lässt Anfragen durch. Die App prüft selbst
@@ -103,7 +88,55 @@ API-Key (Einlieferung) und Entra-Login (Dashboard).
 **Danach in Azure (Entra ID → App-Registrierungen → Frontend-App → Authentifizierung):**
 `$URL` als Redirect-URI (Single-Page-Anwendung) eintragen. Der Login bleibt Entra ID.
 
-## 8. Cloud-Analyse: log-basierte Metrik, Alert-Policy, Webhook
+## 7. GitHub → Google ohne Schlüssel (Workload Identity Federation)
+
+Eigener Deploy-Account mit genau drei Rechten: Images in dieses eine Repository schieben,
+neue Revisionen ausrollen, und dabei nur den App-Service-Account verwenden.
+Nur Pushes auf `main` aus `notsufferbutbutter/AuditTrail` dürfen sich anmelden.
+
+```bash
+PROJECT_NUMBER=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
+DEPLOYER=github-deployer@$PROJECT.iam.gserviceaccount.com
+
+gcloud iam service-accounts create github-deployer --display-name="GitHub Actions deploy"
+gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$DEPLOYER \
+  --role=roles/run.developer --condition=None
+gcloud artifacts repositories add-iam-policy-binding audittrail --location=$REGION \
+  --member=serviceAccount:$DEPLOYER --role=roles/artifactregistry.writer
+gcloud iam service-accounts add-iam-policy-binding $SA --member=serviceAccount:$DEPLOYER \
+  --role=roles/iam.serviceAccountUser
+
+gcloud iam workload-identity-pools create github --location=global --display-name="GitHub Actions"
+gcloud iam workload-identity-pools providers create-oidc audittrail-repo --location=global \
+  --workload-identity-pool=github --issuer-uri=https://token.actions.githubusercontent.com \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.repository=='notsufferbutbutter/AuditTrail' && assertion.ref=='refs/heads/main'"
+gcloud iam service-accounts add-iam-policy-binding $DEPLOYER --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/notsufferbutbutter/AuditTrail"
+
+echo "GCP_PROJECT=$PROJECT"
+echo "GCP_WIF_PROVIDER=projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/audittrail-repo"
+echo "GCP_DEPLOY_SA=$DEPLOYER"
+```
+
+Die drei ausgegebenen Werte in GitHub eintragen: Repository → Settings → Secrets and
+variables → Actions → **Variables** (keine Secrets nötig, es sind öffentliche IDs).
+Ab dem nächsten Push auf `main` deployt der Job `deploy-gcp` automatisch.
+
+## 8. Migrationen ausführen (einmalig, als postgres)
+
+```bash
+git clone https://github.com/notsufferbutbutter/AuditTrail.git && cd AuditTrail
+PGADMINPW=$(openssl rand -base64 24)    # Einmal-Passwort, nirgends speichern
+gcloud sql users set-password postgres --instance=audittrail-db --password="$PGADMINPW"
+cloud-sql-proxy $PROJECT:$REGION:audittrail-db --port 5432 &
+pip install -r requirements.txt
+DATABASE_URL="postgresql://postgres:$PGADMINPW@127.0.0.1:5432/audittrail" python -m backend.migrate
+psql "postgresql://postgres:$PGADMINPW@127.0.0.1:5432/audittrail" \
+  -c "GRANT audittrail_app TO \"audittrail-api@$PROJECT.iam\";"
+```
+
+## 9. Cloud-Analyse: log-basierte Metrik, Alert-Policy, Webhook
 
 Jedes Event steht in Cloud Logging als `jsonPayload.audittrail_event` (11 Felder, ohne IP).
 
@@ -138,7 +171,7 @@ In der Console:
 Die Regel „Erfolg nach Fehlversuchen“ (Takeover) bleibt in der App; Cloud Monitoring kann
 mit log-basierten Metriken nur Schwellen zählen, nicht „A und danach B“.
 
-## 9. Kosten und Account-Schutz
+## 10. Kosten und Account-Schutz
 
 - Abrechnung → Budgets: Budget mit Mail bei 50 / 90 / 100 %.
 - Zwei-Faktor-Anmeldung für alle Konten mit Zugriff.
