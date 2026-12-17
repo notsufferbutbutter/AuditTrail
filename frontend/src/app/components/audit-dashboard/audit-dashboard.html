@@ -98,13 +98,13 @@
     <section hlmCard class="data-card" aria-labelledby="cloud-alerts-title">
       <div class="section-heading">
         <div>
-          <h2 id="cloud-alerts-title">Azure Monitor alerts</h2>
-          <p>Raised by the KQL alert rules in Azure Monitor and stored here via webhook.</p>
+          <h2 id="cloud-alerts-title">Cloud monitoring alerts</h2>
+          <p>Raised by the alert rules of the cloud provider and stored here via webhook.</p>
         </div>
       </div>
 
       @if (cloudAlertsUnavailable()) {
-        <p class="empty-state">Azure Monitor alerts could not be loaded.</p>
+        <p class="empty-state">Cloud monitoring alerts could not be loaded.</p>
       } @else if (cloudAlerts().length) {
         <div class="table-scroll">
           <table>
@@ -147,7 +147,7 @@
                   <td>{{ alert.fired_at | date: 'short' }}</td>
                   <td>
                     @if (alert.results_link) {
-                      <a [href]="alert.results_link" target="_blank" rel="noopener noreferrer">Open in Azure</a>
+                      <a [href]="alert.results_link" target="_blank" rel="noopener noreferrer">Open in cloud console</a>
                     }
                   </td>
                 </tr>
@@ -156,7 +156,7 @@
           </table>
         </div>
       } @else {
-        <p class="empty-state">No Azure Monitor alerts yet.</p>
+        <p class="empty-state">No cloud monitoring alerts yet.</p>
       }
     </section>
 

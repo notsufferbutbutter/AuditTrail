@@ -19,7 +19,7 @@ describe('AuditDashboard', () => {
 
   afterEach(() => http.verify());
 
-  // Reply for the optional Azure Monitor request.
+  // Reply for the optional cloud monitoring request.
   let cloudAlertsReply: unknown[] = [];
 
   function expectDashboardRequests() {
@@ -251,7 +251,7 @@ describe('AuditDashboard', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('shows alerts that Azure Monitor sent to the webhook', async () => {
+  it('shows alerts that the cloud monitoring sent to the webhook', async () => {
     cloudAlertsReply = [{
       id: 'cloud-1',
       rule_name: 'audittrail-login-success-after-failures',
@@ -270,7 +270,7 @@ describe('AuditDashboard', () => {
     cloudAlertsReply = [];
 
     const text = fixture.nativeElement.textContent;
-    expect(text).toContain('Azure Monitor alerts');
+    expect(text).toContain('Cloud monitoring alerts');
     expect(text).toContain('audittrail-login-success-after-failures');
     expect(text).toContain('Fired');
     expect(fixture.nativeElement.querySelector('a[href="https://portal.azure.com/#results"]')).not.toBeNull();
