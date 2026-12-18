@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Never commit real values or the webhook token.
+subscription_id    = "<subscription id for this project>"
+acr_name           = "<globally unique, lowercase letters and digits>"
+pg_server_name     = "<globally unique server name>"
+image              = "<acr_name>.azurecr.io/audittrail:bootstrap"
+db_admin_object_id = "<object id of your Entra user or group>"
+db_admin_name      = "<your e-mail>"
+alert_email        = "<team e-mail>"
+# Pass the token on the command line or via TF_VAR_monitor_webhook_token instead of writing it here.

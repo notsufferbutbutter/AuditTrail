@@ -1,0 +1,130 @@
+# Demo requests for the VS Code "REST Client" extension.
+# Works against any deployment: change baseUrl. Create an API key first with
+#   python -m backend.admin register --app "Demo Shop" --source auth-service --env dev
+# and put it in the VS Code setting rest-client.environmentVariables or paste it below
+# (never commit a real key). The source "auth-service" must be registered for that key.
+
+@baseUrl = https://<your-app-url>
+@apiKey = at_<key id>.<secret>
+@actor = demo-user-1
+
+### 1. Liveness: 200
+GET {{baseUrl}}/health
+
+### 1b. Readiness (database and log sink): 200, or 503 when the database is unavailable
+GET {{baseUrl}}/health/ready
+
+### 2. Ingest a valid event: 201
+# @name ingest
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "event_id": "{{$guid}}",
+  "source_id": "auth-service",
+  "action": "user.login",
+  "outcome": "success",
+  "actor": { "type": "user", "id": "{{actor}}" },
+  "occurred_at": "{{$datetime iso8601}}",
+  "metadata": { "ip": "192.168.1.10" }
+}
+
+### 3. Ingest without API key: 401
+POST {{baseUrl}}/v1/ingest
+Content-Type: application/json
+
+{
+  "event_id": "{{$guid}}",
+  "source_id": "auth-service",
+  "action": "user.login",
+  "outcome": "success",
+  "actor": { "type": "user", "id": "{{actor}}" },
+  "occurred_at": "{{$datetime iso8601}}"
+}
+
+### 4. Invalid body (missing fields, unknown outcome): 422 (FastAPI validation error)
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "event_id": "{{$guid}}",
+  "outcome": "maybe"
+}
+
+### 5a. Retry of the same event with identical content: 200, nothing stored twice
+# Run request 2 first. This reuses its event_id and timestamp.
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "event_id": "{{ingest.request.body.$.event_id}}",
+  "source_id": "auth-service",
+  "action": "user.login",
+  "outcome": "success",
+  "actor": { "type": "user", "id": "{{actor}}" },
+  "occurred_at": "{{ingest.request.body.$.occurred_at}}",
+  "metadata": { "ip": "192.168.1.10" }
+}
+
+### 5b. Same event_id, different content: 409
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "event_id": "{{ingest.request.body.$.event_id}}",
+  "source_id": "auth-service",
+  "action": "user.login",
+  "outcome": "failure",
+  "actor": { "type": "user", "id": "{{actor}}" },
+  "occurred_at": "{{ingest.request.body.$.occurred_at}}"
+}
+
+### 6. Dashboard API without a signed-in session: 401
+GET {{baseUrl}}/v1/events
+
+### 7. Brute force: run requests 7a to 7e within five minutes with the same actor.
+# After the fifth failure an alert exists. Look at "Alerts" in the dashboard (sign in as Admin).
+# Azure Monitor / Cloud Monitoring alerts and the e-mail follow after a few minutes.
+### 7a
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "event_id": "{{$guid}}", "source_id": "auth-service", "action": "user.login", "outcome": "failure",
+  "actor": { "type": "user", "id": "brute-force-victim" }, "occurred_at": "{{$datetime iso8601}}" }
+
+### 7b
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "event_id": "{{$guid}}", "source_id": "auth-service", "action": "user.login", "outcome": "failure",
+  "actor": { "type": "user", "id": "brute-force-victim" }, "occurred_at": "{{$datetime iso8601}}" }
+
+### 7c
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "event_id": "{{$guid}}", "source_id": "auth-service", "action": "user.login", "outcome": "failure",
+  "actor": { "type": "user", "id": "brute-force-victim" }, "occurred_at": "{{$datetime iso8601}}" }
+
+### 7d
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "event_id": "{{$guid}}", "source_id": "auth-service", "action": "user.login", "outcome": "failure",
+  "actor": { "type": "user", "id": "brute-force-victim" }, "occurred_at": "{{$datetime iso8601}}" }
+
+### 7e (fifth failure: an alert is created)
+POST {{baseUrl}}/v1/ingest
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "event_id": "{{$guid}}", "source_id": "auth-service", "action": "user.login", "outcome": "failure",
+  "actor": { "type": "user", "id": "brute-force-victim" }, "occurred_at": "{{$datetime iso8601}}" }
