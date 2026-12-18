@@ -5,3 +5,11 @@ __pycache__/
 node_modules/
 dist/
 .angular/
+
+# Terraform (local state contains secrets)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
